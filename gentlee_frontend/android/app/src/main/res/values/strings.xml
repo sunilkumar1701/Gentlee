@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Gentlee</string>
+    <!-- Method 1: Quick Settings Tile -->
+    <string name="quick_settings_tile_label">Gentlee Assistant</string>
+    <!-- Method 2: Launcher App Shortcut -->
+    <string name="shortcut_voice_assistant_short">Voice Assistant</string>
+    <string name="shortcut_voice_assistant_long">Open Voice Assistant</string>
+    <string name="shortcut_voice_assistant_disabled">Voice Assistant is unavailable</string>
+</resources>

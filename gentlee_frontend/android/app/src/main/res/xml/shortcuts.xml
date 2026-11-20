@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Method 2: Android Launcher App Shortcut
+  When the user long-presses the Gentlee app icon, Android displays "Open Voice Assistant".
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_voice_assistant"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_assistant"
+        android:shortcutShortLabel="@string/shortcut_voice_assistant_short"
+        android:shortcutLongLabel="@string/shortcut_voice_assistant_long"
+        android:shortcutDisabledMessage="@string/shortcut_voice_assistant_disabled">
+        <intent
+            android:action="com.gentlee.action.IN_APP_ASSISTANT"
+            android:targetPackage="com.gentlee"
+            android:targetClass="com.gentlee.AssistantShortcutActivity" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
+

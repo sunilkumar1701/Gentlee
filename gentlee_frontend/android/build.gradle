@@ -1,0 +1,58 @@
+buildscript {
+    ext {
+        buildToolsVersion = "37.0.0"
+        minSdkVersion = 24
+        compileSdkVersion = 37
+        targetSdkVersion = 36
+        ndkVersion = "27.1.12297006"
+        kotlinVersion = "2.2.0"
+    }
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath("com.android.tools.build:gradle")
+        classpath("com.facebook.react:react-native-gradle-plugin")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin")
+    }
+}
+
+apply plugin: "com.facebook.react.rootproject"
+
+allprojects {
+    tasks.configureEach { task ->
+        if (task.name == "generateCodegenArtifactsFromSchema" ||
+            task.name.startsWith("externalNativeBuild") ||
+            task.name.startsWith("prefab") ||
+            task.name.startsWith("configureCMake")) {
+            task.doNotTrackState("Disable state tracking on Windows OneDrive")
+        }
+
+        if (task.name.startsWith("prefab") && task.name.endsWith("Package")) {
+            task.doFirst {
+                try {
+                    def pkgDir = new File(project.buildDir, "intermediates/prefab_package")
+                    if (pkgDir.exists()) {
+                        pkgDir.deleteDir()
+                    }
+                } catch (Exception ignored) {}
+            }
+            task.doLast {
+                try {
+                    def pkgDir = new File(project.buildDir, "intermediates/prefab_package")
+                    if (pkgDir.exists()) {
+                        pkgDir.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                            if (f.name.endsWith(".so")) {
+                                def temp = new File(f.parentFile, f.name + ".tmp")
+                                f.withInputStream { is -> temp.withOutputStream { os -> os << is } }
+                                f.delete()
+                                temp.renameTo(f)
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+}

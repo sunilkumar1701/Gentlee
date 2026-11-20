@@ -1,0 +1,7 @@
+# Ignore everything at root
+/*
+
+# Allow these folders
+!/gentlee_frontend/
+!/Icons/
+!/.gitignore
