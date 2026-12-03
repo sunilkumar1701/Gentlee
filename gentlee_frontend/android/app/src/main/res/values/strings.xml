@@ -1,4 +1,5 @@
 <resources>
+    <string name="gentlee_accessibility_description">For a user-requested Agent task, Gentlee can briefly read visible controls and perform a bounded sequence of app opening, exact taps, text entry, and search submission. Android grants broad screen access. No continuous background reading.</string>
     <string name="app_name">Gentlee</string>
     <!-- Method 1: Quick Settings Tile -->
     <string name="quick_settings_tile_label">Gentlee Assistant</string>

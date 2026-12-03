@@ -10,7 +10,7 @@ import com.facebook.react.uimanager.ViewManager
  */
 class VoiceAssistantPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
-        listOf(VoiceAssistantModule(reactContext))
+        listOf(VoiceAssistantModule(reactContext), com.gentlee.local.LocalAiModule(reactContext))
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
         emptyList()

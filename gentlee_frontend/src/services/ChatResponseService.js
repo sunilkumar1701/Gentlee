@@ -1,35 +1,62 @@
-import {
-  blockedActionMessage,
-  canExecuteAction,
-} from './CompanionModeService';
+import { DeviceEventEmitter, NativeModules } from 'react-native';
+import { loadFloatingConversation, saveFloatingConversation } from './FloatingConversationStorage';
 
-// Both chat surfaces use the existing local demo replies until an AI backend is connected.
-export async function requestChatReply(text, { companionMode }) {
-  await new Promise(resolve => setTimeout(resolve, 700));
+export const localAI = NativeModules.GentleeLocalAI;
+export const makeId = prefix => prefix + '_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+let pending = null;
 
-  if (/plan|schedule|todo|task/i.test(text)) {
-    const plan =
-      'Here is a calm, structured plan for your focus:\n\n1. Identify your single highest priority for the next hour.\n2. Work with a relaxed, steady pace without multitasking.\n3. Take a 5-minute stretch and water break.';
-    return canExecuteAction(companionMode)
-      ? plan + '\n\nWould you like me to set a gentle timer for you?'
-      : plan + '\n\n*Tip: Switch to Agent mode if you’d like me to set a timer or take actions for you.*';
-  }
+export async function readMessages(chat) {
+  return JSON.parse(await localAI.messages(chat));
+}
 
-  if (/breath|calm|relax|stress|anxious/i.test(text)) {
-    return 'Let’s take a peaceful pause together:\n\n• Breathe in gently through your nose (count 1, 2, 3, 4)\n• Hold gently with ease (count 1, 2, 3, 4)\n• Exhale softly, letting tension leave your chest (count 1, 2, 3, 4, 5, 6)\n\nYou are in a safe, steady moment.';
-  }
+export async function readHistory() {
+  return localAI ? JSON.parse(await localAI.history()) : [];
+}
 
-  if (/summar|note|read/i.test(text)) {
-    return '**Gentle Summary:**\n\n• **Core Idea:** Mindful clarity comes from reducing noise and focusing on essential meaning.\n• **Key Takeaway:** Calm pacing enhances deep understanding and retention.\n\nWould you like me to extract specific action items?';
-  }
+export function stopChat(chat) {
+  if (pending?.chat === chat) localAI.cancel(pending.turn);
+}
 
-  if (
-    /set.*timer|set.*alarm|send.*email|call|open.*app|launch|toggle|turn.*on|turn.*off/i.test(text) &&
-    !canExecuteAction(companionMode)
-  ) {
-    return blockedActionMessage() +
-      '\n\nI can still help you think through what you need — just ask!';
-  }
-
-  return 'I am here with you. Let’s take things step-by-step with steady focus and calm awareness.\n\n**Mindful Step:**\nTake a gentle breath, relax your shoulders, and let me know how you’d like to begin.';
+export function requestChatReply(chat, text, settings, previous, render) {
+  if (pending || !localAI) throw Error(pending ? 'Finish the active reply first.' : 'Local AI requires the Android app.');
+  const turn = makeId('turn');
+  const timestamp = Date.now();
+  const user = { id: turn + '_user', role: 'user', content: text, timestamp };
+  const assistant = { id: turn + '_assistant', role: 'assistant', status: 'running', content: '', timestamp };
+  const update = content => render([...previous, user, { ...assistant, content }]);
+  pending = { chat, turn };
+  const subscription = DeviceEventEmitter.addListener('GentleeLocalTokens', raw => {
+    const event = JSON.parse(raw);
+    if (event.chat === chat && event.turn === turn) update(event.text);
+  });
+  update('');
+  localAI.setSurfaceMode(settings.surface, settings.companionMode);
+  const launchRequest = settings.surface === 'main' && settings.companionMode === 'agent' &&
+    /^(?:please\s+)?(?:open|launch|start)\s+[\w .&'-]+[.!]?$/i.test(text.trim());
+  let priorFloating = null;
+  const stage = launchRequest ? loadFloatingConversation().then(draft => {
+    priorFloating = draft;
+    return saveFloatingConversation({
+      id: chat, title: text.slice(0, 34), timestamp, messages: [...previous, user],
+    });
+  }) : Promise.resolve();
+  return stage.then(() => localAI.send(chat, turn, text, settings.companionMode, settings.intelligenceMode, settings.surface))
+    .then(async raw => {
+      const rows = JSON.parse(raw);
+      const result = rows.find(message => message.id === assistant.id)?.toolResult;
+      if (launchRequest && (result?.status !== 'requested' || result?.bubbleAvailable !== true)) {
+        await saveFloatingConversation(priorFloating);
+      }
+      render(rows);
+    })
+    .catch(async error => {
+      if (launchRequest) await saveFloatingConversation(priorFloating).catch(() => {});
+      render(previous);
+      throw error;
+    })
+    .finally(() => {
+      subscription.remove();
+      pending = null;
+      DeviceEventEmitter.emit('GentleeHistoryChanged');
+    });
 }

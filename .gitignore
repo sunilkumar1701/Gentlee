@@ -3,5 +3,7 @@
 
 # Allow these folders
 !/gentlee_frontend/
+!/gentlee_Backend/
 !/Icons/
 !/.gitignore
+gentlee_frontend/model_eval/runs/

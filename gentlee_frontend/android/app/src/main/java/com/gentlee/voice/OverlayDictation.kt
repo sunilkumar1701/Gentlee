@@ -1,164 +1,152 @@
 package com.gentlee.voice
 
-import android.Manifest
-import android.content.Intent
+import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.SystemClock
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
+import ai.moonshine.voice.Transcriber
+import ai.moonshine.voice.TranscriptEvent
 import com.facebook.react.bridge.Arguments
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.log10
 
-/** One platform recognizer provides both dictation and microphone RMS on the UI thread. */
-internal class OverlayDictation(private val activity: GentleeAssistantOverlayActivity) {
-    private val handler = Handler(Looper.getMainLooper())
-    private var active: Session? = null
-
+/** One foreground microphone pipeline for both chat and floating chat. */
+internal class OverlayDictation(private val activity: Activity) {
+    private class Session(val id: Int) {
+        @Volatile var cancelled = false
+        @Volatile var finished = false
+        @Volatile var captureStop = false
+    }
+    companion object {
+        private val worker = Executors.newSingleThreadExecutor()
+        private val owner = AtomicReference<Session?>(null)
+    }
+    @Volatile private var current: Session? = null
     fun start(id: Int) {
-        check(active == null) { "Dictation is already active." }
-        check(activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            "Allow microphone access to use dictation."
+        check(activity.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            "Allow microphone access first."
         }
-        check(SpeechRecognizer.isRecognitionAvailable(activity)) {
-            "This phone has no available Android speech recognition service."
-        }
-
-        val session = Session(id, SpeechRecognizer.createSpeechRecognizer(activity))
-        active = session
-        try {
-            session.recognizer.setRecognitionListener(session)
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            }
-            session.setTimeout(12_000, "The speech service did not start. Try again.")
-            session.recognizer.startListening(intent)
-        } catch (error: Exception) {
-            release(session, cancel = true)
-            throw error
+        val session = Session(id)
+        check(owner.compareAndSet(null, session)) { "The microphone is busy." }
+        current = session
+        worker.execute {
+            try { recognize(session) }
+            catch (error: Exception) { event(session, "error", error.message ?: "Dictation failed.") }
+            catch (_: UnsatisfiedLinkError) { event(session, "error", "Speech recognition is unavailable on this CPU.") }
+            finally { owner.compareAndSet(session, null); if (current === session) current = null }
         }
     }
-
-    fun confirm(id: Int) {
-        val session = active?.takeIf { it.id == id } ?: return
-        if (session.finishing) return
-        session.onEndOfSpeech()
-        try {
-            session.recognizer.stopListening()
-        } catch (_: Exception) {
-            fail(session, "Couldn’t finish dictation. Your draft is still here.")
-        }
-    }
-
+    fun confirm(id: Int) { current?.takeIf { it.id == id }?.finished = true }
     fun cancel(id: Int? = null, interrupted: Boolean = false) {
-        val session = active?.takeIf { id == null || it.id == id } ?: return
-        release(session, cancel = true)
-        if (interrupted) event(session.id, "interrupted")
-    }
-
-    private fun release(session: Session, cancel: Boolean) {
-        if (active != session) return
-        active = null
-        session.timeout?.let(handler::removeCallbacks)
-        try {
-            if (cancel) session.recognizer.cancel()
-        } finally {
-            session.recognizer.destroy()
+        current?.takeIf { id == null || it.id == id }?.let {
+            if (interrupted) event(it, "interrupted", "Dictation stopped.")
+            it.cancelled = true
         }
     }
-
-    private fun fail(session: Session, reason: String) {
-        release(session, cancel = true)
-        event(session.id, "error", text = reason)
-    }
-
-    private fun event(id: Int, state: String, text: String? = null, rms: Float? = null) {
-        val data = Arguments.createMap().apply {
-            putInt("id", id)
+    private fun event(s: Session, state: String, text: String? = null, rms: Double? = null) {
+        if (s.cancelled) return
+        VoiceAssistantModule.dispatchEvent("GentleeOverlayDictation", Arguments.createMap().apply {
+            putInt("id", s.id)
             putString("state", state)
             if (text != null) putString("text", text)
-            if (rms != null) putDouble("rms", rms.toDouble())
-        }
-        VoiceAssistantModule.dispatchEvent("GentleeOverlayDictation", data)
+            if (rms != null) putDouble("rms", rms)
+        })
     }
-
-    private inner class Session(val id: Int, val recognizer: SpeechRecognizer) : RecognitionListener {
-        var timeout: Runnable? = null
-        var finishing = false
-        private var lastLevelAt = 0L
-
-        fun setTimeout(delay: Long, message: String) {
-            timeout?.let(handler::removeCallbacks)
-            timeout = Runnable {
-                if (active == this) fail(this, message)
-            }.also { handler.postDelayed(it, delay) }
-        }
-
-        override fun onReadyForSpeech(params: Bundle?) {
-            if (active != this || finishing) return
-            setTimeout(10_000, "No speech detected. Tap the microphone to try again.")
-            event(id, "listening")
-        }
-
-        override fun onBeginningOfSpeech() {
-            if (active == this && !finishing) {
-                timeout?.let(handler::removeCallbacks)
-                timeout = Runnable { confirm(id) }.also { handler.postDelayed(it, 60_000) }
+    private fun recognize(s: Session) {
+        check(MoonshineStt.installed(activity)) { "The voice model is incomplete. Tap the microphone to install it again." }
+        val transcriber = Transcriber()
+        val lines = DictationTranscript()
+        transcriber.addListener { update ->
+            when (update) {
+                is TranscriptEvent.LineCompleted -> lines.update(update.line.id, update.line.text.orEmpty(), true)
+                is TranscriptEvent.LineTextChanged -> lines.update(update.line.id, update.line.text.orEmpty(), false)
+                else -> Unit
             }
         }
-
-        override fun onRmsChanged(rmsdB: Float) {
-            if (active != this || finishing || !rmsdB.isFinite()) return
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastLevelAt < 50) return
-            lastLevelAt = now
-            event(id, "level", rms = rmsdB)
-        }
-
-        override fun onEndOfSpeech() {
-            if (active != this || finishing) return
-            finishing = true
-            setTimeout(10_000, "The speech service couldn’t finish transcribing.")
-            event(id, "transcribing")
-        }
-
-        override fun onResults(results: Bundle?) {
-            if (active != this) return
-            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                ?.firstOrNull()?.trim().orEmpty()
-            release(this, cancel = false)
-            if (text.isBlank()) {
-                event(id, "error", text = "No speech was recognised. You can try again.")
-            } else {
-                event(id, "result", text = text)
+        try {
+            event(s, "starting")
+            transcriber.loadFromFiles(MoonshineStt.directory(activity).absolutePath, MoonshineStt.ARCH)
+            // Supported by the pinned 0.1.6 streaming SDK. Keep this small: excessive bias harms ordinary words.
+            transcriber.setKeyterms(listOf("Gentlee", "WhatsApp", "Arun", "Victus", "ASUS",
+                "React Native", "FastAPI", "Qwen", "Moonshine", "GitHub", "Accessibility Service"))
+            if (s.cancelled) return
+            val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            check(min > 0) { "16 kHz microphone input is unavailable." }
+            val manager = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val focusListener = AudioManager.OnAudioFocusChangeListener { focus ->
+                if (focus < 0) s.cancelled = true
             }
-        }
-
-        override fun onError(error: Int) {
-            if (active != this) return
-            val message = when (error) {
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                    "Microphone access is unavailable. Check Gentlee’s microphone permission."
-                SpeechRecognizer.ERROR_AUDIO, SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
-                    "The microphone is busy or unavailable. Try again."
-                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                    "The speech service could not connect. You can keep typing."
-                SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_NO_MATCH ->
-                    "No speech was recognised. You can try again."
-                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                    "This language is unavailable in your phone’s speech service."
-                else -> "Couldn’t transcribe speech. You can keep typing or try again."
+            val focus = manager.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            check(focus == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio is in use by another app." }
+            // Two seconds of device buffer absorbs short scheduler stalls; reads still deliver 100 ms chunks.
+            val mic = try {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 64000))
+            } catch (error: Exception) {
+                manager.abandonAudioFocus(focusListener)
+                throw error
             }
-            release(this, cancel = false)
-            event(id, "error", text = message)
+            val frames = DictationFrames()
+            val captureFailure = AtomicReference<Exception?>(null)
+            var capture: Thread? = null
+            var streamStarted = false
+            try {
+                if (s.cancelled) return
+                transcriber.start()
+                streamStarted = true
+                mic.startRecording()
+                check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "The microphone is busy." }
+                event(s, "listening")
+                capture = Thread({
+                    val raw = ShortArray(1600)
+                    val started = SystemClock.elapsedRealtime()
+                    try {
+                        while (!s.cancelled && !s.finished && !s.captureStop &&
+                            SystemClock.elapsedRealtime() - started < 30000) {
+                            val n = mic.read(raw, 0, raw.size, AudioRecord.READ_BLOCKING)
+                            check(n > 0) { "Microphone capture was interrupted." }
+                            frames.offer(raw, n)
+                        }
+                    } catch (error: Exception) {
+                        captureFailure.set(error)
+                    } finally {
+                        try { mic.stop() } catch (error: Exception) {
+                            captureFailure.compareAndSet(null, error)
+                        }
+                        frames.finish()
+                    }
+                }, "GentleeSttCapture").apply { start() }
+                while (true) {
+                    val raw = frames.take() ?: break
+                    if (s.cancelled) continue
+                    val pcm = pcm16ToFloat(raw)
+                    val energy = pcm.sumOf { (it * it).toDouble() } / raw.size
+                    event(s, "level", rms = 10 * log10(energy.coerceAtLeast(1e-10)))
+                    transcriber.addAudio(pcm, 16000)
+                }
+                capture?.join()
+                if (s.cancelled) return
+                captureFailure.get()?.let { throw it }
+                event(s, "transcribing")
+                transcriber.stop()
+                streamStarted = false
+                val text = lines.text()
+                check(text.isNotBlank()) { "No speech detected. Tap the microphone to retry." }
+                event(s, "result", text)
+            } finally {
+                s.captureStop = true
+                capture?.join()
+                if (streamStarted) runCatching { transcriber.stop() }
+                mic.release()
+                manager.abandonAudioFocus(focusListener)
+            }
+        } finally {
+            transcriber.close()
         }
-
-        override fun onBufferReceived(buffer: ByteArray?) = Unit
-        override fun onPartialResults(partialResults: Bundle?) = Unit
-        override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
 }

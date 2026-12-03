@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.view.HapticFeedbackConstants
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.gentlee.R
@@ -90,6 +91,25 @@ class VoiceAssistantModule(reactContext: ReactApplicationContext) :
     }
 
     override fun getName(): String = MODULE_NAME
+
+    /** Brief view haptic for a chat-message long press. Respects Android haptic settings. */
+    @ReactMethod
+    fun performChatHaptic(promise: Promise) {
+        val activity = reactApplicationContext.currentActivity
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
+            promise.resolve(false)
+            return
+        }
+        activity.runOnUiThread {
+            val performed = try {
+                val view = activity.window?.decorView
+                view?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) ?: false
+            } catch (error: Exception) {
+                false
+            }
+            promise.resolve(performed)
+        }
+    }
 
     // -------------------------------------------------------------------------
     // Quick Settings Tile request API (Android 13+ / API 33+)
@@ -178,6 +198,7 @@ class VoiceAssistantModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun dismissOverlay(promise: Promise) {
         GentleeAssistantOverlayActivity.finishCurrentOverlay()
+        android.os.Handler(android.os.Looper.getMainLooper()).post { AgentOverlayWindow.dismiss() }
         promise.resolve(true)
     }
 
@@ -221,6 +242,12 @@ class VoiceAssistantModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun setFloatingChatPresentation(presentation: String, promise: Promise) {
+        if (AgentOverlayWindow.isVisible()) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                promise.resolve(presentation == "bubble")
+            }
+            return
+        }
         val activity = GentleeAssistantOverlayActivity.currentOverlayActivity
         if (activity == null) {
             promise.resolve(false)
@@ -230,21 +257,39 @@ class VoiceAssistantModule(reactContext: ReactApplicationContext) :
             if (activity.isFinishing || activity.isDestroyed) {
                 promise.resolve(false)
             } else {
-                promise.resolve(activity.setChatPresentation(presentation))
+                if (presentation == "bubble" && AgentOverlayWindow.show(activity)) {
+                    activity.setChatPresentation("bubble")
+                    activity.moveTaskToBack(true)
+                    promise.resolve(true)
+                } else promise.resolve(activity.setChatPresentation(presentation))
             }
         }
     }
 
     @ReactMethod
+    fun getSttModelStatus(promise: Promise) {
+        MoonshineStt.statusAsync(reactApplicationContext, promise)
+    }
+
+    @ReactMethod
+    fun installSttModel(promise: Promise) {
+        MoonshineStt.install(reactApplicationContext, promise)
+    }
+
+    @ReactMethod
     fun startOverlayDictation(id: Int, promise: Promise) {
-        val activity = GentleeAssistantOverlayActivity.currentOverlayActivity
+        val activity = reactApplicationContext.currentActivity
         if (activity == null) {
             promise.reject("DICTATION_INACTIVE", "Open the floating chat to use dictation.")
             return
         }
         activity.runOnUiThread {
             try {
-                activity.startDictation(id)
+                when (activity) {
+                    is GentleeAssistantOverlayActivity -> activity.startDictation(id)
+                    is com.gentlee.MainActivity -> { check(activity.hasWindowFocus()); activity.dictation.start(id) }
+                    else -> error("Open the chat to use dictation.")
+                }
                 promise.resolve(null)
             } catch (error: Exception) {
                 promise.reject("DICTATION_UNAVAILABLE", error.message, error)
@@ -254,6 +299,7 @@ class VoiceAssistantModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun finishOverlayDictation(id: Int) {
+        (reactApplicationContext.currentActivity as? com.gentlee.MainActivity)?.dictation?.confirm(id)
         GentleeAssistantOverlayActivity.currentOverlayActivity?.let { activity ->
             activity.runOnUiThread { activity.confirmDictation(id) }
         }
@@ -261,6 +307,7 @@ class VoiceAssistantModule(reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun cancelOverlayDictation(id: Int) {
+        (reactApplicationContext.currentActivity as? com.gentlee.MainActivity)?.dictation?.cancel(id)
         GentleeAssistantOverlayActivity.currentOverlayActivity?.let { activity ->
             activity.runOnUiThread { activity.cancelDictation(id) }
         }

@@ -25,22 +25,22 @@ import { OVERLAY_MODE } from '../../constants/overlay';
 
 const { GentleeVoiceAssistant } = NativeModules;
 
-export default function AssistantOverlayApp() {
+export default function AssistantOverlayApp({ startInBubble = false, startInChat = false }) {
   return (
     <SafeAreaProvider>
       <SettingsProvider>
         <VoiceProvider
-          initialOverlay={OVERLAY_MODE.GENTLEE}
+          initialOverlay={startInBubble || startInChat ? OVERLAY_MODE.AGENT : OVERLAY_MODE.GENTLEE}
           listenForNativeActivation={false}
         >
-          <AssistantOverlay />
+          <AssistantOverlay startInBubble={startInBubble} />
         </VoiceProvider>
       </SettingsProvider>
     </SafeAreaProvider>
   );
 }
 
-function AssistantOverlay() {
+function AssistantOverlay({ startInBubble }) {
   const { closeVoice } = useVoiceContext();
 
   const handleClose = useCallback(() => {
@@ -66,7 +66,7 @@ function AssistantOverlay() {
         backgroundColor="transparent"
         barStyle="dark-content"
       />
-      <GentleeOverlayHost floating onClose={handleClose} />
+      <GentleeOverlayHost floating startInBubble={startInBubble} onClose={handleClose} />
     </View>
   );
 }

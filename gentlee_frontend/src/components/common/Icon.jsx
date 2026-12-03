@@ -93,6 +93,22 @@ export default function Icon({
         </Svg>
       );
 
+    case 'download':
+      return (
+        <Svg {...commonProps}>
+          <Line x1="12" y1="3" x2="12" y2="16" />
+          <Polyline points="7 11 12 16 17 11" />
+          <Line x1="4" y1="21" x2="20" y2="21" />
+        </Svg>
+      );
+
+    case 'zap':
+      return (
+        <Svg {...commonProps} fill={color} stroke="none">
+          <Path d="M13.4 2 5.2 13h5.5L9.9 22l8.9-12h-5.5L13.4 2Z" />
+        </Svg>
+      );
+
     case 'mic':
       return (
         <Svg {...commonProps}>
@@ -268,6 +284,24 @@ export default function Icon({
           <Line x1="4" y1="16" x2="20" y2="16" />
         </Svg>
       );
+
+    case 'copy':
+      return <Svg {...commonProps}><Rect x="8" y="8" width="13" height="13" rx="2" /><Path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></Svg>;
+    case 'thumbs-up':
+    case 'thumbs-down':
+      return <Svg {...commonProps} fill={style?.fill || 'none'} style={style} transform={name === 'thumbs-down' ? 'rotate(180 12 12)' : undefined}><Path d="M7 10v11H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3Zm0 0 4-8a2 2 0 0 1 3 2v4h5a3 3 0 0 1 3 3l-1 7a3 3 0 0 1-3 3H7" /></Svg>;
+    case 'speaker':
+      return <Svg {...commonProps}><Path d="M11 5 6 9H3v6h3l5 4V5Z" /><Path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12" /></Svg>;
+    case 'play':
+      return <Svg {...commonProps} fill={color}><Path d="m8 5 11 7-11 7V5Z" /></Svg>;
+    case 'pause':
+      return <Svg {...commonProps} fill={color}><Rect x="5" y="4" width="5" height="16" rx="1" /><Rect x="14" y="4" width="5" height="16" rx="1" /></Svg>;
+    case 'edit':
+      return <Svg {...commonProps}><Path d="M12 20h9" /><Path d="M16 4a2 2 0 0 1 3 3L8 18l-5 1 1-5L16 4Z" /></Svg>;
+    case 'branch':
+      return <Svg {...commonProps}><Path d="M4 5h7a4 4 0 0 1 4 4v2M15 11l-3-3m3 3 3-3M4 19h7a4 4 0 0 0 4-4v-2M15 13l-3 3m3-3 3 3" /></Svg>;
+    case 'retry':
+      return <Svg {...commonProps}><Path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7" /></Svg>;
 
     default:
       return (

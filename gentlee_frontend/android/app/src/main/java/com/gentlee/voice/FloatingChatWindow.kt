@@ -218,7 +218,7 @@ internal class FloatingChatWindow(private val activity: GentleeAssistantOverlayA
     }
 
     fun canDictate(): Boolean =
-        presentation == Presentation.COMPACT || presentation == Presentation.MEDIUM
+        presentation == Presentation.DOCK || presentation == Presentation.COMPACT || presentation == Presentation.MEDIUM
 
     private fun resetGesture() {
         drag = null

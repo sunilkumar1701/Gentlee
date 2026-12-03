@@ -12,6 +12,7 @@ export const menuItems = [
   { id: 'divider', type: 'divider' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'account', label: 'Account', icon: 'user' },
+  { id: 'performance', label: 'Performance', icon: 'line-chart' },
 ];
 
 export const quickActions = [
@@ -97,6 +98,7 @@ export const modelOptions = [
   { id: 'auto', label: 'Gentlee Smart (Auto)', subtitle: 'Adapts to your device\'s capabilities', badge: 'Recommended', badgeColor: '#2B6CB0' },
   { id: 'flash', label: 'Gentlee Flash', subtitle: 'Faster replies · Lower CPU and RAM usage', badge: 'Fast', badgeColor: '#0D9488' },
   { id: 'deepmind', label: 'Gentlee DeepMind', subtitle: 'Higher-quality replies · More CPU and RAM usage', badge: 'High Quality', badgeColor: '#7C3AED' },
+  { id: 'qwen25_trial', label: 'Qwen2.5 Trial', subtitle: 'Temporary local model evaluation', badge: 'Trial', badgeColor: '#2B6CB0' },
 ];
 
 export const sampleChatHistory = [

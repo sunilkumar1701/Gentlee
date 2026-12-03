@@ -3,7 +3,7 @@
  *
  * Global context for Gentlee's two independent settings:
  *   1. Companion Mode  — 'gentle' (respond only) | 'agent' (respond + actions)
- *   2. Intelligence Mode — 'auto' | 'flash' | 'deepmind'
+ *   2. Intelligence Mode — 'auto' | 'flash' | 'deepmind' | temporary 'qwen25_trial'
  *
  * Persists both selections to AsyncStorage and restores them on mount.
  * Provides action-permission helpers consumed by the dispatch layer.
@@ -33,6 +33,7 @@ export const INTELLIGENCE_MODES = {
   AUTO: 'auto',
   FLASH: 'flash',
   DEEPMIND: 'deepmind',
+  QWEN25_TRIAL: 'qwen25_trial',
 };
 
 // ─── Defaults ────────────────────────────────────────────────────────────────

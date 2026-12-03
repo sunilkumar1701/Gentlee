@@ -12,7 +12,7 @@
  * the underlying screen.
  */
 
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useState } from 'react';
 import { View, StyleSheet, NativeModules, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import GentleeVoiceOverlay from './GentleeVoiceOverlay';
@@ -31,13 +31,17 @@ export default function GentleeOverlayHost({
   onPick,
   onMuteChange,
   onSend,
+  onStop,
   messages,
   floating = false,
+  startInBubble = false,
   bottomInset: customBottomInset,
   topInset: customTopInset,
 }) {
   const insets = useSafeAreaInsets();
   const voice = useVoiceAssistant();
+  const [transcript, setTranscript] = useState(null);
+  const clearTranscript = useCallback(() => setTranscript(null), []);
 
   // Use props if provided, otherwise fallback to VoiceContext
   const currentOverlay =
@@ -120,6 +124,10 @@ export default function GentleeOverlayHost({
           onClose={handleClose}
           onPick={handlePick}
           onMuteChange={onMuteChange}
+          onTranscript={text => {
+            setTranscript(text);
+            handleSelectAgent();
+          }}
         />
       )}
 
@@ -127,8 +135,12 @@ export default function GentleeOverlayHost({
       {currentOverlay === OVERLAY_MODE.AGENT && (
         <GentleeChatSheet
           floating={floating}
+          startInBubble={startInBubble}
+          transcript={transcript}
+          onTranscriptConsumed={clearTranscript}
           onClose={handleClose}
           onSend={onSend}
+          onStop={onStop}
           messages={messages}
           bottomInset={bottomInset}
           topInset={topInset}

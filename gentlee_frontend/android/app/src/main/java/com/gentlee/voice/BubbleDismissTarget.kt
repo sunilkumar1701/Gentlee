@@ -3,6 +3,8 @@ package com.gentlee.voice
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.content.Context
+import android.app.Activity
 import android.graphics.PixelFormat
 import android.os.Build
 import android.view.Gravity
@@ -11,9 +13,9 @@ import android.view.View
 import android.view.WindowManager
 
 /** A temporary, non-interactive panel attached to the existing bubble Activity. */
-internal class BubbleDismissTarget(private val activity: GentleeAssistantOverlayActivity) {
-    private val wm get() = activity.windowManager
-    private val density get() = activity.resources.displayMetrics.density
+internal class BubbleDismissTarget(private val context: Context) {
+    private val wm get() = context.getSystemService(WindowManager::class.java)
+    private val density get() = context.resources.displayMetrics.density
     private val location = IntArray(2)
     private var target: TargetView? = null
     private var hovering = false
@@ -23,7 +25,8 @@ internal class BubbleDismissTarget(private val activity: GentleeAssistantOverlay
         val size = minOf((96 * density).toInt(), width, height)
         val view = TargetView().apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         val params = WindowManager.LayoutParams(
-            size, size, WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+            size, size, if (context is Activity) WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
+                else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
@@ -31,7 +34,7 @@ internal class BubbleDismissTarget(private val activity: GentleeAssistantOverlay
         ).apply {
             title = "Gentlee bubble removal"
             gravity = Gravity.TOP or Gravity.LEFT
-            token = activity.window.decorView.windowToken
+            if (context is Activity) token = context.window.decorView.windowToken
             x = left + (width - size) / 2
             y = top + (height - size - (26 * density).toInt()).coerceAtLeast(0)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fitInsetsTypes = 0
@@ -58,7 +61,7 @@ internal class BubbleDismissTarget(private val activity: GentleeAssistantOverlay
         val nowHovering = contains(rawX, rawY)
         if (nowHovering == hovering) return
         hovering = nowHovering
-        if (nowHovering) activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        if (nowHovering) target?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         target?.invalidate()
     }
 
@@ -68,7 +71,7 @@ internal class BubbleDismissTarget(private val activity: GentleeAssistantOverlay
         hovering = false
     }
 
-    private inner class TargetView : View(activity) {
+    private inner class TargetView : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
         private val idleBlue = Color.rgb(225, 238, 253)
         private val hoverBlue = Color.rgb(109, 165, 227)

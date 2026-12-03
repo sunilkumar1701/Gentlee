@@ -7,6 +7,8 @@ import {
   Animated,
   Platform,
   StatusBar,
+  Alert,
+  DeviceEventEmitter,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Header from '../../components/navigation/Header';
@@ -21,11 +23,11 @@ import useVoiceAssistant from '../../hooks/useVoiceAssistant';
 import PluginsScreen from '../Plugins/PluginsScreen';
 import SettingsScreen from '../Settings/SettingsScreen';
 import AccountScreen from '../Account/AccountScreen';
+import PerformanceScreen from '../Performance/PerformanceScreen';
 
 import COLORS from '../../constants/colors';
-import { sampleChatHistory } from '../../data/companionData';
 import { useSettings } from '../../context/SettingsContext';
-import { requestChatReply } from '../../services/ChatResponseService';
+import { localAI, makeId, readHistory, readMessages, requestChatReply, stopChat } from '../../services/ChatResponseService';
 
 /**
  * MainScreen — Central workspace for Gentlee Companion.
@@ -59,12 +61,31 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
   } = useVoiceAssistant();
 
   // Active chat session & messages state
-  const [chatHistory, setChatHistory] = useState(sampleChatHistory);
+  const [chatHistory, setChatHistory] = useState([]);
   const [incomingDraft, setIncomingDraft] = useState(null);
   const clearIncomingDraft = useCallback(() => setIncomingDraft(null), []);
   const [activeChatId, setActiveChatId] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [editedRequests, setEditedRequests] = useState({});
+  const [editRequest, setEditRequest] = useState(null);
   const [placeholder, setPlaceholder] = useState('Ask Gentlee anything...');
+
+  const selected = useRef(null);
+  const [busyChat, setBusyChat] = useState(null);
+  useEffect(() => {
+    let mounted = true;
+    let version = 0;
+    const refresh = () => {
+      const current = ++version;
+      readHistory().then(rows => {
+        if (mounted && current === version) setChatHistory(rows);
+      }).catch(() => { if (mounted) Alert.alert('History unavailable', 'Could not read saved conversations.'); });
+    };
+    refresh();
+    const sub = DeviceEventEmitter.addListener('GentleeHistoryChanged', refresh);
+    return () => { mounted = false; sub.remove(); };
+  }, [historyOpen]);
+  useEffect(() => { localAI?.setSurfaceMode('main', companionMode); }, [companionMode]);
 
   // Replace this conversation by ID so a retried handoff cannot duplicate its turns.
   useEffect(() => {
@@ -78,8 +99,11 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
         ...history.filter(chat => chat.id !== conversation.id),
       ]);
     }
+    selected.current = conversation.id;
     setActiveChatId(conversation.id);
     setMessages(conversation.messages);
+    setEditedRequests({});
+    setEditRequest(null);
     setPlaceholder('Ask Gentlee anything...');
     setActivePage('home');
     setHistoryOpen(false);
@@ -95,8 +119,11 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
 
   // Start new chat session
   const handleNewChat = useCallback(() => {
+    selected.current = null;
     setActiveChatId(null);
     setMessages([]);
+    setEditedRequests({});
+    setEditRequest(null);
     setPlaceholder('Ask Gentlee anything...');
     setActivePage('home');
     setHistoryOpen(false);
@@ -104,9 +131,15 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
   }, []);
 
   // Select a historical chat from the drawer
-  const handleSelectChat = useCallback(chat => {
+  const handleSelectChat = useCallback(async chat => {
+    selected.current = chat.id;
+    let saved;
+    try { saved = await readMessages(chat.id); } catch { Alert.alert('Could not read this chat'); return; }
+    if (selected.current !== chat.id) return;
     setActiveChatId(chat.id);
-    setMessages(chat.messages || []);
+    setMessages(saved);
+    setEditedRequests({});
+    setEditRequest(null);
     setActivePage('home');
     setHistoryOpen(false);
     setMenuOpen(false);
@@ -114,14 +147,18 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
 
   // Delete a chat from history
   const handleDeleteChat = useCallback(
-    chatId => {
+    async chatId => {
+      try { await localAI.deleteChat(chatId); } catch { Alert.alert('Could not delete this chat'); return; }
       setChatHistory(prev => prev.filter(c => c.id !== chatId));
-      if (activeChatId === chatId) {
+      if (selected.current === chatId) {
+        selected.current = null;
         setActiveChatId(null);
         setMessages([]);
+        setEditedRequests({});
+        setEditRequest(null);
       }
     },
-    [activeChatId]
+    []
   );
 
   // Handle menu actions from the more-options floating popover
@@ -137,85 +174,26 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
     [handleNewChat]
   );
 
-  // Send message handler (adds user message + generates gentle response)
-  const handleSendMessage = useCallback(
-    userText => {
-      const trimmed = (userText || '').trim();
-      if (!trimmed) return;
-
-      const userMsgId = `user_${Date.now()}`;
-      const userMessage = {
-        id: userMsgId,
-        role: 'user',
-        content: trimmed,
-        timestamp: Date.now(),
-      };
-
-      const currentChatId = activeChatId || `chat_${Date.now()}`;
-      if (!activeChatId) {
-        setActiveChatId(currentChatId);
-      }
-
-      const assistantMsgId = `assistant_${Date.now()}`;
-      const placeholderAssistant = {
-        id: assistantMsgId,
-        role: 'assistant',
-        content: '',
-        timestamp: Date.now(),
-      };
-
-      // Add user message + assistant placeholder immediately
-      const updatedMessages = [...messages, userMessage, placeholderAssistant];
-      setMessages(updatedMessages);
-
-      const finishReply = reply => {
-
-        const finalAssistantMsg = {
-          id: assistantMsgId,
-          role: 'assistant',
-          content: reply,
-          timestamp: Date.now(),
-        };
-
-        setMessages(prev =>
-          prev.map(m => (m.id === assistantMsgId ? finalAssistantMsg : m))
-        );
-
-        // Update chatHistory
-        setChatHistory(prevHistory => {
-          const exists = prevHistory.find(c => c.id === currentChatId);
-          if (exists) {
-            return prevHistory.map(c =>
-              c.id === currentChatId
-                ? {
-                    ...c,
-                    messages: [...messages, userMessage, finalAssistantMsg],
-                    timestamp: Date.now(),
-                  }
-                : c
-            );
-          } else {
-            const title = trimmed.slice(0, 34) || 'Mindful Conversation';
-            return [
-              {
-                id: currentChatId,
-                title,
-                dateGroup: 'Today',
-                timestamp: Date.now(),
-                messages: [userMessage, finalAssistantMsg],
-              },
-              ...prevHistory,
-            ];
-          }
-        });
-      };
-      requestChatReply(trimmed, { companionMode, intelligenceMode }).then(
-        finishReply,
-        () => finishReply('Gentlee couldn’t finish this reply. You can try again.'),
-      );
-    },
-    [activeChatId, messages, companionMode, intelligenceMode]
-  );
+  const handleSendMessage = useCallback(input => {
+    const text = input.trim();
+    if (!text || !settingsLoaded) return false;
+    const chat = selected.current || makeId('chat');
+    selected.current = chat;
+    setActiveChatId(chat);
+    try {
+      const reply = requestChatReply(chat, text, { companionMode, intelligenceMode, surface: 'main' }, messages,
+        rows => { if (selected.current === chat) setMessages(rows); });
+      setBusyChat(chat);
+      reply.catch(error => {
+        if (selected.current === chat) setIncomingDraft(text);
+        Alert.alert('Could not send', error.message);
+      }).finally(() => setBusyChat(null));
+      return true;
+    } catch (error) {
+      Alert.alert('Could not send', error.message);
+      return false;
+    }
+  }, [companionMode, intelligenceMode, messages, settingsLoaded]);
 
   // Keyboard avoidance animation (pushes chatbox above keyboard like Claude)
   const keyboardHeight = useRef(new Animated.Value(0)).current;
@@ -247,6 +225,13 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
   }, [keyboardHeight]);
 
   const hasMessages = messages.length > 0;
+  const visibleMessages = messages.map(message => editedRequests[message.id] === undefined
+    ? message : { ...message, content: editedRequests[message.id] });
+  const saveRequestEdit = (id, content) => {
+    setEditedRequests(current => ({ ...current, [id]: content }));
+    setEditRequest(null);
+    return true;
+  };
 
   return (
     <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
@@ -313,6 +298,10 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
         />
       )}
 
+      {activePage === 'performance' && (
+        <PerformanceScreen onBack={() => setActivePage('home')} />
+      )}
+
       {/* =====================================================================
           MAIN HOME & CHAT VIEW
           ===================================================================== */}
@@ -321,7 +310,7 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
           <View style={styles.contentBody}>
             {hasMessages ? (
               /* Active Conversation Stream */
-              <ConversationView messages={messages} />
+              <ConversationView messages={visibleMessages} onEditRequest={setEditRequest} />
             ) : (
               /* Welcome Section */
               <ScrollView
@@ -341,8 +330,13 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
               incomingDraft={incomingDraft}
               onIncomingDraftApplied={clearIncomingDraft}
               onSendMessage={handleSendMessage}
+              onStop={!editRequest && busyChat === activeChatId && busyChat ? () => stopChat(activeChatId) : undefined}
+              editRequest={editRequest}
+              onEditSave={saveRequestEdit}
+              onEditCancel={() => setEditRequest(null)}
               placeholder={placeholder}
-              onVoicePress={() => openVoice('in_app')}
+              inAppDictation={Platform.OS === 'android'}
+              onVoicePress={Platform.OS === 'android' ? undefined : () => openVoice('in_app')}
             />
           </Animated.View>
         </View>
@@ -358,6 +352,7 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
         onSelectAssistant={openAssistant}
         onSelectAgent={openAgent}
         onSend={handleSendMessage}
+        onStop={busyChat ? () => stopChat(busyChat) : undefined}
         messages={messages}
         bottomInset={insets.bottom}
         topInset={insets.top}

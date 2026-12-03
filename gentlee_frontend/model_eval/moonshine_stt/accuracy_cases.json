@@ -1,0 +1,16 @@
+[
+  {"id":"short_command","split":"development","category":"short command","text":"Open the notes app.","rate":0},
+  {"id":"proper_names","split":"development","category":"contact and application names","text":"Send a WhatsApp message to Arun using Gentlee.","rate":0},
+  {"id":"technical","split":"development","category":"technical vocabulary","text":"The Victus runs FastAPI while the ASUS builds React Native.","rate":0},
+  {"id":"long_conversation","split":"held_out","category":"long conversational sentence","text":"Please remind me to call Arun tomorrow morning and add the meeting notes to my draft message.","rate":0},
+  {"id":"numbers_time","split":"held_out","category":"numbers and time","text":"Set an alarm for seven thirty tomorrow morning and remind me again at eight fifteen.","rate":0},
+  {"id":"fast_speech","split":"held_out","category":"fast speech","text":"Open WhatsApp and send Arun the meeting notes before the train leaves.","rate":4},
+  {"id":"slow_speech","split":"held_out","category":"slow speech","text":"Search for the nearest railway station.","rate":-3},
+  {"id":"natural_pause","split":"held_out","category":"natural pause","text":"Please open the notes app. Then write down tomorrow's plan.","rate":0,"pause_after":"Please open the notes app.","pause_ms":900},
+  {"id":"repeated_words","split":"held_out","category":"repeated words","text":"Please please open the notes app and write write the title.","rate":0},
+  {"id":"similar_sounding","split":"held_out","category":"similar sounding words","text":"Open the mail app and read the message about the male actor.","rate":0},
+  {"id":"multi_step","split":"held_out","category":"multi-step instruction","text":"Open WhatsApp, find Arun, and write a message about the meeting, but do not send it.","rate":0},
+  {"id":"more_terms","split":"held_out","category":"assistant vocabulary","text":"Moonshine and Qwen are running locally, and the code is on GitHub.","rate":0},
+  {"id":"moderate_noise","split":"held_out","category":"moderate synthetic background noise","source":"short_command","text":"Open the notes app.","noise_sigma":0.02},
+  {"id":"silence","split":"held_out","category":"silence","text":"","silence_s":3}
+]

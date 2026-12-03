@@ -1,0 +1,11 @@
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+*.log
+PHASE_0_BACKEND_FOUNDATION_REPORT.md

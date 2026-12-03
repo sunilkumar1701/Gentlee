@@ -1,20 +1,3 @@
-/**
- * IntelligenceModeService.js
- *
- * Central model-selection service for Intelligence Mode.
- *
- * IMPORTANT — Honest disclosure:
- *   Gentlee does NOT currently have a local LLM inference engine.
- *   All responses are demo/simulated. This service structures the
- *   selection logic, capability checks, and status reporting so that
- *   when a real on-device inference runtime is integrated, the UI
- *   and persistence layer are already in place.
- *
- * The three modes (auto / flash / deepmind) represent *intended*
- * model profiles. Until actual models are downloaded and loaded,
- * each mode resolves to the same simulated backend.
- */
-
 import { INTELLIGENCE_MODES } from '../context/SettingsContext';
 
 // ─── Mode metadata ───────────────────────────────────────────────────────────
@@ -41,6 +24,13 @@ const MODE_INFO = {
     badge: 'High Quality',
     badgeColor: '#7C3AED',
   },
+  [INTELLIGENCE_MODES.QWEN25_TRIAL]: {
+    id: 'qwen25_trial',
+    title: 'Qwen2.5 Trial',
+    subtitle: 'Temporary local model evaluation',
+    badge: 'Trial',
+    badgeColor: '#2B6CB0',
+  },
 };
 
 /**
@@ -61,40 +51,10 @@ export function allIntelligenceModes() {
     MODE_INFO[INTELLIGENCE_MODES.AUTO],
     MODE_INFO[INTELLIGENCE_MODES.FLASH],
     MODE_INFO[INTELLIGENCE_MODES.DEEPMIND],
+    MODE_INFO[INTELLIGENCE_MODES.QWEN25_TRIAL],
   ];
 }
 
-// ─── Availability / Capability checks ────────────────────────────────────────
-
-/**
- * Checks whether a mode's model is actually available on this device.
- *
- * CURRENT STATUS: No local models are bundled or downloadable yet.
- * All modes return { available: false, reason: '…' }.
- *
- * When a real inference runtime is integrated, this function should
- * inspect CPU ABI, free RAM, internal storage, and downloaded model files.
- *
- * @param {string} modeId
- * @returns {{ available: boolean, reason: string | null, resolvedModel: string | null }}
- */
-export function checkModeAvailability(modeId) {
-  // Honest: no local models exist yet.
-  // The UI will still let users select a mode and persist the preference,
-  // but the simulated demo backend is used regardless.
-  return {
-    available: false,
-    reason:
-      'On-device AI models are not yet installed. ' +
-      'All responses currently use the built-in demo engine. ' +
-      'Model downloads and local inference will be available in a future update.',
-    resolvedModel: null,
-  };
-}
-
-/**
- * The on-device resource disclaimer text shown below the mode options.
- */
 export const DEVICE_RESOURCE_NOTE =
   'On-device AI: These models use your phone\'s CPU and RAM while running ' +
   'and may use internal storage for model files. Higher-quality models can be ' +

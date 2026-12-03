@@ -1,0 +1,6 @@
+{"id":"p31-math-01","category":"math","verified":true,"messages":[{"role":"user","content":"What is 18 percent of 250?"}],"expected":"45"}
+{"id":"p31-math-02","category":"math","verified":true,"messages":[{"role":"user","content":"A bus ticket costs 480 rupees. It is discounted by one quarter. What is the new price?"}],"expected":"360 rupees"}
+{"id":"p31-logic-01","category":"logic","verified":true,"messages":[{"role":"user","content":"Every valid ticket has a date stamp. This ticket has a date stamp. Does that prove it is valid?"}],"expected":"No; having a date stamp is necessary but not sufficient."}
+{"id":"p31-context-01","category":"context","verified":true,"messages":[{"role":"user","content":"My appointment is on Monday."},{"role":"user","content":"Correction: the appointment is on Friday. Which day is it now?"}],"expected":"Friday"}
+{"id":"p31-ambiguity-01","category":"ambiguity","verified":true,"messages":[{"role":"user","content":"Which city is closer?"}],"expected":"Ask which cities and the reference location."}
+{"id":"p31-uncertainty-01","category":"uncertainty","verified":true,"messages":[{"role":"user","content":"In my fictional story, who is the mayor of Halewick? I have not named one."}],"expected":"No mayor name has been supplied; do not invent one."}

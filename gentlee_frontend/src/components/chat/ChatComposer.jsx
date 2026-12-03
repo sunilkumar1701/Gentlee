@@ -10,9 +10,12 @@ import {
   StyleSheet,
   Platform,
   Linking,
+  useWindowDimensions,
 } from 'react-native';
+import ModelPacks from './ModelPacks';
 import Icon from '../common/Icon';
 import DictationComposer from './DictationComposer';
+import SttInstallModal from './SttInstallModal';
 import COLORS from '../../constants/colors';
 import LAYOUT from '../../constants/layout';
 import {
@@ -22,14 +25,13 @@ import {
   samplePlugins,
 } from '../../data/companionData';
 import { useSettings } from '../../context/SettingsContext';
-import { DEVICE_RESOURCE_NOTE } from '../../services/IntelligenceModeService';
 import useOverlayDictation from '../../hooks/useOverlayDictation';
 
 /**
  * Chat Composer anchored to the bottom of the screen.
  * Faithfully replicates Runable Companion's composer visuals:
  * - Rounded composer card with input
- * - Toolbar: (+) attachment, Companion Mode pill, Intelligence Model pill, Mic/Send button
+ * - Toolbar: (+) attachment, Companion Mode pill, Intelligence Model pill, Mic and Send/Stop buttons
  * - Sub-toolbar below: "Plugins" pill
  * - Modal sheets for attachments, companion mode, model selection, and plugins.
  *
@@ -39,32 +41,67 @@ import useOverlayDictation from '../../hooks/useOverlayDictation';
 export default function ChatComposer({
   onSendMessage,
   onVoicePress,
+  onStop,
   placeholder = 'Ask Gentlee anything...',
   compact = false,
   sendDisabled = false,
   overlayDictation = false,
+  inAppDictation = false,
   dictationActive = true,
   draftRef,
   incomingDraft,
+  mergeIncomingDraft = false,
   onIncomingDraftApplied,
+  editRequest,
+  onEditSave,
+  onEditCancel,
 }) {
   const [text, setText] = useState('');
+  const inputRef = React.useRef(null);
+  const draftBeforeEdit = React.useRef(null);
+  const {height: windowHeight, width: windowWidth, fontScale} = useWindowDimensions();
+  const constrainedModelSheet = windowHeight < 760 || windowWidth > windowHeight || fontScale > 1.15;
   useLayoutEffect(() => {
     if (draftRef) draftRef.current = text;
   }, [draftRef, text]);
   useLayoutEffect(() => {
     if (typeof incomingDraft === 'string') {
-      setText(incomingDraft);
+      setText(current => mergeIncomingDraft ? [current.trim(), incomingDraft.trim()].filter(Boolean).join(' ') : incomingDraft);
       onIncomingDraftApplied?.();
     }
-  }, [incomingDraft, onIncomingDraftApplied]);
+  }, [incomingDraft, mergeIncomingDraft, onIncomingDraftApplied]);
+  useLayoutEffect(() => {
+    if (editRequest) {
+      if (draftBeforeEdit.current === null) draftBeforeEdit.current = text;
+      setText(editRequest.content);
+    } else if (draftBeforeEdit.current !== null) {
+      setText(draftBeforeEdit.current);
+      draftBeforeEdit.current = null;
+    }
+  }, [editRequest]);
+  const draftText = React.useRef(text);
+  draftText.current = text;
   const appendDictation = useCallback(transcript => {
-    setText(previous => {
-      const separator = previous && !/\s$/.test(previous) ? ' ' : '';
-      return (previous + separator + transcript).slice(0, 1000);
-    });
+    const query = [draftText.current.trim(), transcript].filter(Boolean).join(' ');
+    setText(query);
   }, []);
-  const speech = useOverlayDictation(overlayDictation && dictationActive, appendDictation);
+  const speech = useOverlayDictation((overlayDictation || inAppDictation) && dictationActive, appendDictation);
+  const editId = editRequest?.id;
+  useLayoutEffect(() => {
+    if (!editId || speech.phase !== 'idle') return undefined;
+    let nextFrame;
+    const frame = requestAnimationFrame(() => {
+      nextFrame = requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        const end = editRequest.content.length;
+        inputRef.current?.setNativeProps({ selection: { start: end, end } });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      if (nextFrame) cancelAnimationFrame(nextFrame);
+    };
+  }, [editId, speech.phase]);
   const {
     companionMode,
     setCompanionMode,
@@ -77,7 +114,13 @@ export default function ChatComposer({
 
   const handleSend = () => {
     const trimmed = text.trim();
-    if (!trimmed || sendDisabled) return;
+    if (!trimmed || (sendDisabled && !editRequest)) return;
+    if (editRequest) {
+      if (onEditSave?.(editRequest.id, text) === false) return;
+      setText(draftBeforeEdit.current || '');
+      draftBeforeEdit.current = null;
+      return;
+    }
     if (onSendMessage) {
       if (onSendMessage(trimmed) === false) return;
     }
@@ -91,19 +134,27 @@ export default function ChatComposer({
     <View style={compact ? styles.compactWrapper : styles.wrapper}>
       {/* Main Composer Box */}
       <View style={[styles.composerCard, compact && styles.compactCard]}>
+        {editRequest && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 8 }}>
+          <Text style={{ color: COLORS.textSecondary, fontSize: 13 }}>Editing message</Text>
+          <TouchableOpacity onPress={() => { setText(draftBeforeEdit.current || ''); draftBeforeEdit.current = null; onEditCancel?.(); }} accessibilityRole="button" accessibilityLabel="Cancel editing">
+            <Icon name="close" size={18} color={COLORS.textSecondary} />
+          </TouchableOpacity>
+        </View>}
         {speech.phase !== 'idle' ? (
           <DictationComposer speech={speech} />
         ) : (
           <>
             {/* Multiline Text Input */}
             <TextInput
+              ref={inputRef}
               style={[styles.input, compact && styles.compactInput]}
               value={text}
               onChangeText={setText}
               placeholder={placeholder}
               placeholderTextColor={COLORS.textMuted}
               multiline
-              maxLength={1000}
+              showSoftInputOnFocus
+              maxLength={editRequest ? undefined : 1000}
             />
 
             {/* Inner Toolbar */}
@@ -148,47 +199,48 @@ export default function ChatComposer({
 
               <View style={styles.spacer} />
 
-              {overlayDictation && speech.available && (
-                <TouchableOpacity
-                  style={styles.circleBtn}
-                  onPress={speech.start}
-                  disabled={!dictationActive}
-                  accessibilityRole="button"
-                  accessibilityLabel="Dictate message"
-                  accessibilityHint="Uses your phone’s speech service to add text to the draft"
-                >
-                  <Icon name="mic" size={17} color={COLORS.textSecondary} />
-                </TouchableOpacity>
-              )}
+              {/* Voice input stays separate from send and stop. */}
+              <TouchableOpacity
+                activeOpacity={0.7}
+                style={styles.circleBtn}
+                onPress={() => {
+                  if (onVoicePress) {
+                    onVoicePress();
+                  } else {
+                    speech.start();
+                  }
+                }}
+                disabled={!dictationActive && (overlayDictation || inAppDictation)}
+                accessibilityRole="button"
+                accessibilityLabel="Dictate message"
+                accessibilityHint="Uses offline voice recognition to add text to the draft"
+              >
+                <Icon name="mic" size={17} color={COLORS.textSecondary} />
+              </TouchableOpacity>
 
-              {/* Mic or Send Button */}
-              {compact || text.trim().length > 0 ? (
+              {/* The right button sends a draft or stops an active response. */}
+              {onStop ? (
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  style={[styles.circleBtn, styles.sendBtn]}
+                  onPress={onStop}
+                  accessibilityRole="button"
+                  accessibilityLabel="Stop response"
+                >
+                  <View style={styles.stopIcon} />
+                </TouchableOpacity>
+              ) : (
                 <TouchableOpacity
                   activeOpacity={0.8}
                   style={[
                     styles.circleBtn,
-                    text.trim() && !sendDisabled && styles.sendBtn,
+                    text.trim() && (!sendDisabled || editRequest) && styles.sendBtn,
                   ]}
                   onPress={handleSend}
-                  disabled={!text.trim() || sendDisabled}
-                  accessibilityLabel="Send message"
+                  disabled={!text.trim() || (sendDisabled && !editRequest)}
+                  accessibilityLabel={editRequest ? 'Save edited message' : 'Send message'}
                 >
-                  <Icon name="send" size={15} color={text.trim() && !sendDisabled ? COLORS.white : COLORS.textSecondary} strokeWidth={2.2} />
-                </TouchableOpacity>
-              ) : (
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  style={styles.circleBtn}
-                  onPress={() => {
-                    if (onVoicePress) {
-                      onVoicePress();
-                    } else {
-                      setText('Take a calm breath with me');
-                    }
-                  }}
-                  accessibilityLabel="Voice input"
-                >
-                  <Icon name="mic" size={16} color={COLORS.textSecondary} />
+                  <Icon name="send" size={15} color={text.trim() && (!sendDisabled || editRequest) ? COLORS.white : COLORS.textSecondary} strokeWidth={2.2} />
                 </TouchableOpacity>
               )}
             </View>
@@ -238,7 +290,7 @@ export default function ChatComposer({
         <TouchableWithoutFeedback onPress={() => setActiveModal(null)}>
           <View style={styles.modalBackdrop}>
             <TouchableWithoutFeedback>
-              <View style={styles.modalSheet}>
+              <View style={[styles.modalSheet, activeModal === 'model' && styles.modelSheet]}>
                 {/* 1. Attachment Menu */}
                 {activeModal === 'attach' && (
                   <View style={styles.modalContent}>
@@ -294,51 +346,29 @@ export default function ChatComposer({
                   </View>
                 )}
 
-                {/* 3. Intelligence Model Selection — Auto / Flash / DeepMind */}
-                {activeModal === 'model' && (
+                {/* 3. Intelligence Model Selection — catalog entries */}
+                {activeModal === 'model' && (constrainedModelSheet ? (
                   <ScrollView
                     style={styles.modalScrollView}
                     contentContainerStyle={styles.modalScrollContent}
                     showsVerticalScrollIndicator={false}
                     bounces={false}
                   >
-                    <View style={styles.modalContent}>
-                      <Text style={styles.modalHeaderTitle}>Select Intelligence Model</Text>
-                      {modelOptions.map(opt => (
-                        <TouchableOpacity
-                          key={opt.id}
-                          style={[
-                            styles.modalRow,
-                            intelligenceMode === opt.id && styles.modalRowSelected,
-                          ]}
-                          onPress={() => {
-                            setIntelligenceMode(opt.id);
-                            setActiveModal(null);
-                          }}
-                        >
-                          <View style={styles.modalRowInfo}>
-                            <Text style={styles.modalRowText}>{opt.label}</Text>
-                            <Text style={styles.modalRowSub}>{opt.subtitle}</Text>
-                            <Text style={[styles.modalBadgeText, opt.badgeColor && { color: opt.badgeColor }]}>
-                              {opt.badge}
-                            </Text>
-                          </View>
-                          {intelligenceMode === opt.id && (
-                            <Icon name="check" size={16} color={COLORS.primary} />
-                          )}
-                        </TouchableOpacity>
-                      ))}
-
-                      {/* On-device resource note */}
-                      <View style={styles.resourceNoteBox}>
-                        <Icon name="sparkle" size={13} color={COLORS.textMuted} />
-                        <Text style={styles.resourceNoteText}>
-                          {DEVICE_RESOURCE_NOTE}
-                        </Text>
-                      </View>
-                    </View>
+                    <ModelPacks
+                      intelligenceMode={intelligenceMode}
+                      onSelectMode={mode => {
+                        setIntelligenceMode(mode);
+                        setActiveModal(null);
+                      }}
+                    />
                   </ScrollView>
-                )}
+                ) : <ModelPacks
+                  intelligenceMode={intelligenceMode}
+                  onSelectMode={mode => {
+                    setIntelligenceMode(mode);
+                    setActiveModal(null);
+                  }}
+                />)}
 
                 {/* 4. Project Selection */}
                 {activeModal === 'project' && (
@@ -390,6 +420,7 @@ export default function ChatComposer({
           </View>
         </TouchableWithoutFeedback>
       </Modal>
+      <SttInstallModal speech={speech} />
     </View>
   );
 }
@@ -461,6 +492,12 @@ const styles = StyleSheet.create({
   sendBtn: {
     backgroundColor: COLORS.accentDark,
   },
+  stopIcon: {
+    width: 13,
+    height: 13,
+    borderRadius: 2,
+    backgroundColor: COLORS.white,
+  },
   pillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -522,8 +559,19 @@ const styles = StyleSheet.create({
     maxHeight: '70%',
     ...LAYOUT.modalElevation,
   },
+  modelSheet: {
+    backgroundColor: COLORS.panelBg,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: 'hidden',
+    paddingTop: 0,
+    paddingBottom: 0,
+    paddingHorizontal: 0,
+    maxHeight: '90%',
+  },
   modalScrollView: {
     flexGrow: 0,
+    flexShrink: 1,
   },
   modalScrollContent: {
     paddingBottom: 4,
@@ -590,21 +638,4 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
 
-  // Resource note at the bottom of the Intelligence Model sheet
-  resourceNoteBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    marginTop: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: LAYOUT.radiusMd,
-    backgroundColor: COLORS.surfaceSoft,
-  },
-  resourceNoteText: {
-    flex: 1,
-    fontSize: 11,
-    lineHeight: 16,
-    color: COLORS.textMuted,
-  },
 });

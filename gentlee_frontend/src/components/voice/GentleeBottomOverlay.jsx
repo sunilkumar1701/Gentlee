@@ -3,6 +3,9 @@
 // attachment menu (+), microphone toggle, and close controls.
 // Rendered as an overlay at the bottom of the screen.
 
+import useOverlayDictation from '../../hooks/useOverlayDictation';
+import DictationComposer from '../chat/DictationComposer';
+import SttInstallModal from '../chat/SttInstallModal';
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   View,
@@ -198,10 +201,15 @@ export default function GentleeBottomOverlay({
   onClose,
   onPick,
   onMuteChange,
+  onTranscript,
 }) {
   const { width } = useWindowDimensions();
   const cardWidth = Math.min(CW, width * 0.72);
 
+  const transcriptRef = React.useRef(onTranscript);
+  transcriptRef.current = onTranscript;
+  const submit = useCallback(text => transcriptRef.current?.(text), []);
+  const speech = useOverlayDictation(visible, submit);
   const [menu, setMenu] = useState(false);
   const [muted, setMuted] = useState(false);
   const bar = useSharedValue(0);
@@ -286,6 +294,7 @@ export default function GentleeBottomOverlay({
   const toggleMute = () => {
     const v = !muted;
     setMuted(v);
+    if (v) speech.cancel(); else speech.start();
     if (onMuteChange) onMuteChange(v);
   };
 
@@ -342,7 +351,8 @@ export default function GentleeBottomOverlay({
           </Animated.View>
 
           <Animated.View style={orbSt}>
-            <Orb muted={muted} />
+            {speech.phase === 'idle' ? <Pressable accessibilityLabel="Start offline voice input" accessibilityRole="button" disabled={muted} onPress={speech.start}><Orb muted={muted} /></Pressable> : <DictationComposer speech={speech} />}
+            {speech.notice ? <Text style={{color:'white'}}>{speech.notice}</Text> : null}
           </Animated.View>
 
           <Animated.View style={sideSt}>
@@ -400,6 +410,7 @@ export default function GentleeBottomOverlay({
           onPress={toggleMute}
         />
       </Animated.View>
+      <SttInstallModal speech={speech} />
     </View>
   );
 }

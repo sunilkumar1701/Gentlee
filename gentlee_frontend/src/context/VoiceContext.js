@@ -142,16 +142,6 @@ export function VoiceProvider({
     }
   }, []);
 
-  const shouldRequestMic = listenForNativeActivation
-    ? voiceVisible
-    : activeOverlay === OVERLAY_MODE.ASSISTANT;
-
-  useEffect(() => {
-    if (shouldRequestMic) {
-      ensureMicPermission();
-    }
-  }, [shouldRequestMic, ensureMicPermission]);
-
   // -------------------------------------------------------------------------
   // 3. Request adding Quick Settings Tile (Android 13+ / API 33+)
   // -------------------------------------------------------------------------

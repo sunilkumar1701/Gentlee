@@ -22,6 +22,8 @@ let nextSessionId = 0;
 export default function useOverlayDictation(enabled, onTranscript) {
   const available = Platform.OS === 'android' && !!GentleeVoiceAssistant?.startOverlayDictation;
   const [speech, setSpeech] = useState(idle);
+  const [installState, setInstallState] = useState(null);
+  const [modelStatus, setModelStatus] = useState(null);
   const active = useRef(null);
   const level = useSharedValue(0);
 
@@ -95,14 +97,20 @@ export default function useOverlayDictation(enabled, onTranscript) {
           break;
       }
     });
+    const modelSubscription = DeviceEventEmitter.addListener('GentleeSttStatus', status => {
+      setModelStatus(status);
+      if (status.state === 'installed') setInstallState(previous => previous ? 'installed' : null);
+      if (status.state === 'failed') setInstallState(previous => previous ? 'failed' : null);
+    });
     return () => {
       subscription.remove();
+      modelSubscription.remove();
       discard();
     };
   }, [available, enabled, cancel, discard, level, onTranscript, resetLevel]);
 
   const start = async () => {
-    if (!enabled || !available || active.current) return;
+    if (!enabled || !available || active.current || installState) return;
     const session = {
       id: ++nextSessionId,
       confirmed: false,
@@ -111,15 +119,23 @@ export default function useOverlayDictation(enabled, onTranscript) {
     };
     active.current = session;
     Keyboard.dismiss();
-    setSpeech({ phase: 'requesting' });
     const permission = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
 
     try {
+      const status = await GentleeVoiceAssistant.getSttModelStatus();
+      if (active.current !== session) return;
+      setModelStatus(status);
+      if (!status.installed) {
+        active.current = null;
+        setInstallState(status.state === 'downloading' ? 'installing' : 'prompt');
+        return;
+      }
+      setSpeech({ phase: 'requesting' });
       const granted = (await PermissionsAndroid.check(permission))
         ? PermissionsAndroid.RESULTS.GRANTED
         : await PermissionsAndroid.request(permission, {
             title: 'Microphone access',
-            message: 'Gentlee uses Android’s speech service to turn speech into a draft. The service may need an internet connection.',
+            message: 'Gentlee transcribes your voice on this phone using the English speech pack.',
             buttonPositive: 'Continue',
             buttonNegative: 'Not now',
           });
@@ -144,6 +160,23 @@ export default function useOverlayDictation(enabled, onTranscript) {
     }
   };
 
+  const install = async () => {
+    if (installState !== 'prompt' && installState !== 'failed') return;
+    setInstallState('installing');
+    try {
+      const status = await GentleeVoiceAssistant.installSttModel();
+      setModelStatus(status);
+      setInstallState('installed');
+    } catch (error) {
+      setModelStatus(previous => ({...previous, error: error?.message || 'Download failed.'}));
+      setInstallState('failed');
+    }
+  };
+
+  const dismissInstall = () => {
+    setInstallState(null);
+  };
+
   const confirm = () => {
     const session = active.current;
     if (!session || session.confirmed) return;
@@ -159,5 +192,6 @@ export default function useOverlayDictation(enabled, onTranscript) {
     }
   };
 
-  return { ...speech, available, start, cancel, confirm, level };
+  return { ...speech, available, start, cancel, confirm, level,
+    installState, modelStatus, install, dismissInstall };
 }

@@ -14,6 +14,7 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 /** Private transparent Activity opened by the Quick Settings tile. */
 class GentleeAssistantOverlayActivity : ReactActivity() {
     companion object {
+        const val ACTION_RESTORE_FLOATING_CHAT = "com.gentlee.action.RESTORE_FLOATING_CHAT"
         @Volatile var currentOverlayActivity: GentleeAssistantOverlayActivity? = null
 
         fun finishCurrentOverlay() {
@@ -41,13 +42,15 @@ class GentleeAssistantOverlayActivity : ReactActivity() {
 
     override fun createReactActivityDelegate(): ReactActivityDelegate =
         object : DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled) {
+            override fun getLaunchOptions(): Bundle? =
+                Bundle().apply { putBoolean("startInChat", intent?.action == ACTION_RESTORE_FLOATING_CHAT) }
             override fun getMainComponentName(): String? =
                 if (acceptedTile) super.getMainComponentName() else null
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         acceptedTile = savedInstanceState == null &&
-            intent?.action == GentleeTileService.ACTION_OPEN_FLOATING_ASSISTANT
+            intent?.action in listOf(GentleeTileService.ACTION_OPEN_FLOATING_ASSISTANT, ACTION_RESTORE_FLOATING_CHAT)
         super.onCreate(savedInstanceState)
         if (!acceptedTile) {
             finish()
@@ -76,6 +79,7 @@ class GentleeAssistantOverlayActivity : ReactActivity() {
     override fun onResume() {
         super.onResume()
         if (!acceptedTile) return
+        AgentOverlayWindow.dismiss()
         resumed = true
         currentOverlayActivity = this
         overlayWindow.refresh()
@@ -97,7 +101,7 @@ class GentleeAssistantOverlayActivity : ReactActivity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        if (acceptedTile && intent?.action == GentleeTileService.ACTION_OPEN_FLOATING_ASSISTANT) {
+        if (acceptedTile && intent?.action in listOf(GentleeTileService.ACTION_OPEN_FLOATING_ASSISTANT, ACTION_RESTORE_FLOATING_CHAT)) {
             overlayWindow.onReopen()
         }
     }

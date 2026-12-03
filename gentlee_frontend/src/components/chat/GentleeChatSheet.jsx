@@ -18,7 +18,7 @@ import WelcomeSection from './WelcomeSection';
 import CloudMascot from '../illustrations/CloudMascot';
 import { OVERLAY_COLORS as C } from '../../constants/overlay';
 import { useSettings } from '../../context/SettingsContext';
-import { requestChatReply } from '../../services/ChatResponseService';
+import { localAI, readMessages, requestChatReply, stopChat } from '../../services/ChatResponseService';
 import {
   clearConversationHandoff,
   loadFloatingConversation,
@@ -36,16 +36,20 @@ const PRESENTATION = {
 };
 
 export default function GentleeChatSheet({ floating, ...props }) {
-  return floating ? <FloatingChat onClose={props.onClose} /> : <InAppChat {...props} />;
+  return floating ? <FloatingChat {...props} /> : <InAppChat {...props} />;
 }
 
-function FloatingChat({ onClose }) {
-  const [presentation, setPresentation] = useState(PRESENTATION.COMPACT);
+function FloatingChat({ onClose, transcript, onTranscriptConsumed, startInBubble = false }) {
+  const [presentation, setPresentation] = useState(startInBubble ? PRESENTATION.BUBBLE : PRESENTATION.COMPACT);
   const [conversation, setConversation] = useState(null);
   const [loadingDraft, setLoadingDraft] = useState(true);
   const [draftRestoreFailed, setDraftRestoreFailed] = useState(false);
   const [responding, setResponding] = useState(false);
   const [notice, setNotice] = useState('');
+  const [retryDraft, setRetryDraft] = useState(null);
+  const [editRequest, setEditRequest] = useState(null);
+  const [editedRequests, setEditedRequests] = useState({});
+  const clearRetryDraft = useCallback(() => setRetryDraft(null), []);
   const current = useRef(null);
   const composerDraft = useRef('');
   const pendingReply = useRef(null);
@@ -58,6 +62,7 @@ function FloatingChat({ onClose }) {
   useEffect(() => {
     mounted.current = true;
     loadFloatingConversation()
+      .then(async draft => draft ? { ...draft, messages: await readMessages(draft.id) } : null)
       .then(draft => {
         if (!mounted.current || closing.current) return;
         current.current = draft;
@@ -94,7 +99,9 @@ function FloatingChat({ onClose }) {
     });
   }, []);
 
-  const send = text => {
+  useEffect(() => { localAI?.setSurfaceMode('floating', companionMode); }, [companionMode]);
+
+  const send = useCallback(text => {
     if (loadingDraft || !settingsLoaded || pendingReply.current ||
         handoffInProgress.current || closing.current) return false;
 
@@ -103,40 +110,38 @@ function FloatingChat({ onClose }) {
     const timestamp = Date.now();
     const existing = current.current;
     const id = existing?.id || `floating_${timestamp}_${Math.random().toString(36).slice(2)}`;
-    const turnId = `${id}_${(existing?.messages.length || 0) / 2}`;
-    const assistantId = `${turnId}_assistant`;
-    updateConversation({
-      id,
-      title: existing?.title || text.slice(0, 34),
-      timestamp,
-      messages: [
-        ...(existing?.messages || []),
-        { id: `${turnId}_user`, role: 'user', content: text, timestamp },
-        { id: assistantId, role: 'assistant', content: '', timestamp },
-      ],
-    });
-    setResponding(true);
-
-    const finishReply = content => {
-      const latest = current.current;
-      updateConversation({
-        ...latest,
-        timestamp: Date.now(),
-        messages: latest.messages.map(message =>
-          message.id === assistantId ? { ...message, content } : message,
-        ),
-      });
-    };
-
-    pendingReply.current = requestChatReply(text, { companionMode, intelligenceMode })
-      .then(finishReply, () => finishReply('Gentlee couldn’t finish this reply. You can try again.'))
-      .finally(() => {
-        pendingReply.current = null;
-        if (mounted.current && !closing.current) setResponding(false);
-      });
+    const chat = { id, title: existing?.title || text.slice(0, 34), timestamp };
+    try {
+      // The draft stores only the active conversation ID. SQLite owns the messages.
+      updateConversation({ ...chat, messages: existing?.messages || [] });
+      pendingReply.current = requestChatReply(id, text,
+        { companionMode, intelligenceMode, surface: 'floating' }, existing?.messages || [],
+        messages => {
+          const next = { ...chat, messages };
+          current.current = next;
+          if (mounted.current && !closing.current) setConversation(next);
+        }).catch(error => {
+          if (mounted.current && !closing.current) { setNotice(error.message); setRetryDraft(text); }
+        }).finally(() => {
+          pendingReply.current = null;
+          if (mounted.current && !closing.current) setResponding(false);
+        });
+      setResponding(true);
+    } catch (error) {
+      setNotice(error.message);
+      return false;
+    }
     trackFloatingReply(pendingReply.current);
     return true;
-  };
+  }, [loadingDraft, settingsLoaded, updateConversation, companionMode, intelligenceMode]);
+
+  const submitted = useRef(false);
+  useEffect(() => {
+    if (!transcript || submitted.current || loadingDraft || !settingsLoaded) return;
+    submitted.current = true;
+    setRetryDraft([composerDraft.current.trim(), transcript.trim()].filter(Boolean).join(' '));
+    onTranscriptConsumed();
+  }, [transcript, loadingDraft, settingsLoaded, onTranscriptConsumed]);
 
   const minimise = useCallback(() => {
     if (closing.current || handoffInProgress.current) return;
@@ -151,6 +156,7 @@ function FloatingChat({ onClose }) {
   const stop = useCallback(() => {
     if (closing.current || handoffInProgress.current) return;
     closing.current = true;
+    stopChat(current.current?.id);
     Keyboard.dismiss();
     onClose();
   }, [onClose]);
@@ -262,13 +268,19 @@ function FloatingChat({ onClose }) {
                 </Animated.View>
               </ScrollView>
             ) : (
-              <ConversationView messages={conversation?.messages} compact />
+              <ConversationView messages={conversation?.messages?.map(message => editedRequests[message.id] === undefined ? message : { ...message, content: editedRequests[message.id] })} compact onEditRequest={setEditRequest} />
             )}
           </View>
           {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
           <ChatComposer
             compact
             draftRef={composerDraft}
+            incomingDraft={retryDraft}
+            onIncomingDraftApplied={clearRetryDraft}
+            onStop={!editRequest && responding ? () => stopChat(current.current?.id) : undefined}
+            editRequest={editRequest}
+            onEditSave={(id, content) => { setEditedRequests(current => ({ ...current, [id]: content })); setEditRequest(null); return true; }}
+            onEditCancel={() => setEditRequest(null)}
             overlayDictation
             dictationActive={!minimized && !opening}
             sendDisabled={loadingDraft || !settingsLoaded || responding || opening}
@@ -298,8 +310,10 @@ function FloatingChat({ onClose }) {
   );
 }
 
-function InAppChat({ messages, onSend, onClose, bottomInset }) {
+function InAppChat({ messages, onSend, onStop, onClose, bottomInset, transcript, onTranscriptConsumed }) {
   const [expanded, setExpanded] = useState(false);
+  const [editRequest, setEditRequest] = useState(null);
+  const [editedRequests, setEditedRequests] = useState({});
   useEffect(() => {
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
       if (expanded) setExpanded(false);
@@ -323,10 +337,18 @@ function InAppChat({ messages, onSend, onClose, bottomInset }) {
       >
         <SheetHandle expanded={expanded} onPress={() => setExpanded(value => !value)} />
         <View style={styles.conversation}>
-          <ConversationView messages={messages} compact />
+          <ConversationView messages={messages?.map(message => editedRequests[message.id] === undefined ? message : { ...message, content: editedRequests[message.id] })} compact onEditRequest={setEditRequest} />
         </View>
         <ChatComposer
           compact
+          incomingDraft={transcript}
+          mergeIncomingDraft
+          onIncomingDraftApplied={onTranscriptConsumed}
+          onStop={editRequest ? undefined : onStop}
+          editRequest={editRequest}
+          onEditSave={(id, content) => { setEditedRequests(current => ({ ...current, [id]: content })); setEditRequest(null); return true; }}
+          onEditCancel={() => setEditRequest(null)}
+          overlayDictation
           onSendMessage={text => {
             Keyboard.dismiss();
             return onSend?.(text);

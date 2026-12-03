@@ -32,8 +32,39 @@ local.properties
 *.hprof
 .cxx/
 *.keystore
-!debug.keystore
 .kotlin/
+*.apk
+*.aab
+*.gguf
+*.onnx
+*.ort
+*.safetensors
+*.tflite
+*.part
+*.tmp
+/android/hs_err_pid*.log
+/.bundle/config
+
+# Local configuration
+.env
+.env.*
+!.env.example
+
+# Internal notes and generated evaluation evidence
+/*REPORT.md
+/*STATUS.md
+/*AUDIT.md
+/*CHECKLIST.md
+/evaluation/*
+!/evaluation/accuracy_cases.json
+!/evaluation/run-device-accuracy.ps1
+/model_eval/**/*.md
+/model_eval/**/results*.json
+/model_eval/**/*results.json
+/model_eval/**/*raw*.json
+/model_eval/*grades*.json
+/model_eval/phase2_report.mjs
+/model_eval/victus_migration/
 
 # node.js
 #

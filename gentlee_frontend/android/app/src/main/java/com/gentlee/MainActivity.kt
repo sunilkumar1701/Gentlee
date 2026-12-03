@@ -8,8 +8,16 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.gentlee.voice.GentleeAssistantOverlayActivity
 import com.gentlee.voice.VoiceAssistantModule
+import com.gentlee.voice.AgentOverlayWindow
 
 class MainActivity : ReactActivity() {
+    internal val dictation by lazy { com.gentlee.voice.OverlayDictation(this) }
+
+    override fun onPause() {
+        dictation.cancel(interrupted = true)
+        super.onPause()
+    }
+
     companion object {
         @Volatile
         private var foregroundActivity: MainActivity? = null
@@ -36,6 +44,7 @@ class MainActivity : ReactActivity() {
     override fun onResume() {
         super.onResume()
         foregroundActivity = this
+        AgentOverlayWindow.dismiss()
         GentleeAssistantOverlayActivity.finishCurrentOverlay()
     }
 

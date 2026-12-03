@@ -1,16 +1,20 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import {
   View,
   Text,
   ScrollView,
   Image,
   StyleSheet,
+  Pressable,
+  NativeModules,
 } from 'react-native';
+import { AnchoredMessageMenu, AudioRunner, MessageNotice, ResponseActions } from './MessageActions';
 import COLORS from '../../constants/colors';
 import LAYOUT from '../../constants/layout';
 import TYPOGRAPHY from '../../constants/typography';
 
 const logoImage = require('../../../assets/images/gentlee-transparent.png');
+const { GentleeVoiceAssistant } = NativeModules;
 
 /**
  * Formats multi-paragraph assistant messages with support for bold headers and list items.
@@ -77,7 +81,14 @@ function FormattedAssistantText({ content }) {
  * Parses bold markdown fragments like "**text**" into bold Text elements.
  */
 function renderInlineFormatted(text) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  // Display-only fallback for common inline math; stored model text is untouched.
+  const readable = text.replace(/\\(?:times|cdot)\b/g, '×')
+    .replace(/\\div\b/g, '÷')
+    .replace(/\\%/g, '%')
+    .replace(/\\frac\{([0-9]+)\}\{([0-9]+)\}/g, '$1/$2')
+    .replace(/\\\(/g, '').replace(/\\\)/g, '')
+    .replace(/\\\[/g, '').replace(/\\\]/g, '');
+  const parts = readable.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return (
@@ -95,9 +106,57 @@ function renderInlineFormatted(text) {
  * Renders user and assistant bubbles matching Runable Companion's layout,
  * adapted to Gentlee's calm sky-blue and soft off-white design language.
  */
-export default function ConversationView({ messages = [], compact = false }) {
+export default function ConversationView({ messages = [], compact = false, onEditRequest }) {
   const scrollRef = useRef(null);
+  const bubbleRefs = useRef({});
   const followTail = useRef(true);
+  const [ratings, setRatings] = useState({});
+  const [activeAudio, setActiveAudio] = useState(null);
+  const [audioPaused, setAudioPaused] = useState(false);
+  const [menu, setMenu] = useState(null);
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timeout = setTimeout(() => setNotice(''), 3000);
+    return () => clearTimeout(timeout);
+  }, [notice]);
+  const rate = (id, value) => {
+    const next = ratings[id] === value ? null : value;
+    setRatings(current => ({ ...current, [id]: next }));
+    setNotice(next ? 'Thank you for your feedback!' : '');
+  };
+  const speak = message => {
+    setActiveAudio(message);
+    setAudioPaused(false);
+  };
+  const openRequestMenu = message => {
+    if (menu?.type === 'request' && menu.message.id === message.id) return;
+    bubbleRefs.current[message.id]?.measureInWindow((x, y, width, height) => {
+      if (!width || !height) return;
+      // Optional for older installed binaries; view haptics need no VIBRATE permission.
+      try {
+        Promise.resolve(GentleeVoiceAssistant?.performChatHaptic?.()).catch(() => {});
+      } catch (_) { /* Haptics are optional; the menu still opens. */ }
+      setMenu({ type: 'request', message, anchor: { x, y, width, height } });
+    });
+  };
+  const openResponseMenu = (message, anchor) => {
+    if (!anchor.width || !anchor.height) return;
+    setMenu({ type: 'response', message, anchor });
+  };
+  const handleScroll = event => {
+    if (menu) setMenu(null);
+    if (compact) {
+      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+      if (layoutMeasurement.height > 0) {
+        followTail.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 56;
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (menu && !messages.some(message => message.id === menu.message.id)) setMenu(null);
+  }, [menu, messages]);
 
   useEffect(() => {
     if (!compact && scrollRef.current) {
@@ -110,6 +169,7 @@ export default function ConversationView({ messages = [], compact = false }) {
   }
 
   return (
+    <View style={styles.container}>
     <ScrollView
       ref={scrollRef}
       style={styles.container}
@@ -117,12 +177,7 @@ export default function ConversationView({ messages = [], compact = false }) {
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps={compact ? 'handled' : undefined}
       scrollEventThrottle={compact ? 32 : undefined}
-      onScroll={compact ? event => {
-        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-        if (layoutMeasurement.height > 0) {
-          followTail.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 56;
-        }
-      } : undefined}
+      onScroll={handleScroll}
       onContentSizeChange={compact ? () => {
         if (followTail.current) scrollRef.current?.scrollToEnd({ animated: false });
       } : undefined}
@@ -133,8 +188,10 @@ export default function ConversationView({ messages = [], compact = false }) {
         if (isUser) {
           return (
             <View key={msg.id} style={styles.userRow}>
-              <View style={styles.userBubble}>
+              <View style={styles.userColumn}>
+              <Pressable ref={node => { bubbleRefs.current[msg.id] = node; }} style={styles.userBubble} onLongPress={() => openRequestMenu(msg)} accessibilityRole="button" accessibilityLabel="Message. Long press for actions" accessibilityActions={[{ name: 'activate', label: 'Message actions' }]} onAccessibilityAction={() => openRequestMenu(msg)}>
                 <Text style={styles.userText}>{msg.content}</Text>
+              </Pressable>
               </View>
               <View style={styles.userAvatar}>
                 <Text style={styles.userAvatarText}>S</Text>
@@ -143,6 +200,9 @@ export default function ConversationView({ messages = [], compact = false }) {
           );
         }
 
+        const visibleContent = msg.content || (msg.status && msg.status !== 'running'
+          ? msg.notice || 'Reply ' + msg.status + '. You can retry your message.' : '');
+        const actionMessage = visibleContent === msg.content ? msg : { ...msg, content: visibleContent };
         return (
           <View key={msg.id} style={styles.assistantRow}>
             <View style={styles.assistantAvatar}>
@@ -152,9 +212,12 @@ export default function ConversationView({ messages = [], compact = false }) {
                 resizeMode="contain"
               />
             </View>
+            <View style={styles.assistantColumn}>
             <View style={styles.assistantBubble}>
               {msg.content ? (
                 <FormattedAssistantText content={msg.content} />
+              ) : msg.status && msg.status !== 'running' ? (
+                <Text style={styles.paragraph}>{visibleContent}</Text>
               ) : (
                 <View style={styles.typingIndicator}>
                   <View style={[styles.typingDot, styles.dot1]} />
@@ -162,11 +225,18 @@ export default function ConversationView({ messages = [], compact = false }) {
                   <View style={[styles.typingDot, styles.dot3]} />
                 </View>
               )}
+              {msg.content && msg.status && msg.status !== 'complete' && msg.status !== 'running' ? <Text>{msg.notice || msg.status}</Text> : null}
+            </View>
+            {msg.role === 'assistant' && !!visibleContent && msg.status !== 'running' && <ResponseActions message={actionMessage} rating={ratings[msg.id]} onRate={rate} onSpeak={speak} onNotice={setNotice} onOpenMenu={openResponseMenu} />}
             </View>
           </View>
         );
       })}
     </ScrollView>
+    <AudioRunner message={activeAudio} paused={audioPaused} onToggle={setAudioPaused} onClose={() => setActiveAudio(null)} />
+    <MessageNotice text={notice} onClose={() => setNotice('')} />
+    <AnchoredMessageMenu menu={menu} onClose={() => setMenu(null)} onEdit={onEditRequest || (() => setNotice('Edit is unavailable here'))} onNotice={setNotice} />
+    </View>
   );
 }
 
@@ -191,8 +261,9 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 8,
   },
+  userColumn: { maxWidth: '82%', alignItems: 'flex-end' },
   userBubble: {
-    maxWidth: '82%',
+    maxWidth: '100%',
     backgroundColor: COLORS.surfaceSoft,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -226,6 +297,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 8,
   },
+  assistantColumn: { maxWidth: '85%', alignItems: 'flex-start' },
   assistantAvatar: {
     width: 28,
     height: 28,
@@ -242,7 +314,7 @@ const styles = StyleSheet.create({
     height: 20,
   },
   assistantBubble: {
-    maxWidth: '85%',
+    alignSelf: 'flex-start',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,

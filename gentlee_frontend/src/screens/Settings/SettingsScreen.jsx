@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,8 @@ import {
   StyleSheet,
   Alert,
   Platform,
+  NativeModules,
+  DeviceEventEmitter,
 } from 'react-native';
 import Icon from '../../components/common/Icon';
 import COLORS from '../../constants/colors';
@@ -26,6 +28,17 @@ export default function SettingsScreen({ onBack }) {
   const [haptics, setHaptics] = useState(true);
   const [soundEffects, setSoundEffects] = useState(false);
   const [dailyNudges, setDailyNudges] = useState(true);
+  const [stt, setStt] = useState(null);
+  useEffect(() => {
+    let mounted = true;
+    const refresh = () => NativeModules.GentleeVoiceAssistant?.getSttModelStatus?.()
+      .then(status => { if (mounted) setStt(status); }).catch(() => {});
+    refresh();
+    const subscription = DeviceEventEmitter.addListener('GentleeSttStatus', status => {
+      if (mounted) setStt(status);
+    });
+    return () => { mounted = false; subscription.remove(); };
+  }, []);
 
   const { requestAddTile } = useVoiceAssistant();
 
@@ -60,6 +73,12 @@ export default function SettingsScreen({ onBack }) {
       'Tip: You can drag the shortcut onto your home screen for one-tap access.',
       [{ text: 'Got it' }],
     );
+  };
+  const handleScreenControl = () => {
+    Alert.alert('Gentlee screen control',
+      'Optional access lets Agent briefly read visible controls and perform up to ten steps for a task you explicitly request: opening an app, tapping a named control, typing into a named field, or submitting a search. If you explicitly ask to send a message, Agent may send it after selecting the named contact and typing the exact requested text. Android grants broad screen access, so enable it only if you trust Gentlee. You can turn it off in Android Accessibility Settings at any time. Gentlee does not save screen content.',
+      [{ text: 'Cancel', style: 'cancel' },
+        { text: 'Open Android settings', onPress: () => NativeModules.GentleeLocalAI?.openAccessibilitySettings?.() }]);
   };
 
   return (
@@ -132,6 +151,27 @@ export default function SettingsScreen({ onBack }) {
           </View>
         </View>
 
+        {Platform.OS === 'android' && <View style={styles.group}>
+          <Text style={styles.groupLabel}>VOICE RECOGNITION (STT)</Text>
+          <View style={styles.card}>
+            <View style={[styles.navRow, styles.sttRow]}>
+              <View style={styles.rowLeft}>
+                <Icon name="mic" size={16} color={COLORS.primary} />
+                <View style={styles.rowTextBlock}>
+                  <Text style={styles.rowLabel}>Moonshine v2 Small Streaming</Text>
+                  <Text style={styles.rowSub}>Speech-to-text · English · On-device CPU</Text>
+                  <Text style={styles.rowSub}>{stt?.state === 'installed' ? 'Installed · Offline ready' :
+                    stt?.state === 'downloading' ? `Downloading${stt.progress ? ` · file ${stt.progress.fileIndex} of ${stt.progress.fileCount}${stt.progress.totalBytes > 0 ? ` · ${Math.floor(100 * stt.progress.bytes / stt.progress.totalBytes)}%` : ''}` : ''}` :
+                    stt?.state === 'failed' ? 'Failed' : stt?.state === 'incomplete' ? 'Download incomplete' : 'Not installed'}</Text>
+                  {stt?.installed ? <Text style={styles.rowSub}>Version {stt.version} · {(stt.installedBytes / 1048576).toFixed(1)} MiB installed</Text> :
+                    <Text style={styles.rowSub}>Tap the microphone to install.</Text>}
+                  {stt?.error ? <Text style={[styles.rowSub, {color: COLORS.error}]}>{stt.error}</Text> : null}
+                </View>
+              </View>
+            </View>
+          </View>
+        </View>}
+
         {/* Section: Final Two Launch Methods (Android) */}
         {Platform.OS === 'android' && (
           <View style={styles.group}>
@@ -147,6 +187,19 @@ export default function SettingsScreen({ onBack }) {
                     <Text style={styles.rowSub}>
                       Open Gentlee Assistant from your phone's Quick Settings panel
                     </Text>
+                  </View>
+                </View>
+                <Icon name="chevron-right" size={16} color={COLORS.textMuted} />
+              </TouchableOpacity>
+
+              <View style={styles.divider} />
+
+              <TouchableOpacity style={styles.navRow} onPress={handleScreenControl}>
+                <View style={styles.rowLeft}>
+                  <Icon name="sparkles" size={16} color={COLORS.primary} />
+                  <View style={styles.rowTextBlock}>
+                    <Text style={styles.rowLabel}>Optional screen control</Text>
+                    <Text style={styles.rowSub}>Allow requested actions in the foreground app</Text>
                   </View>
                 </View>
                 <Icon name="chevron-right" size={16} color={COLORS.textMuted} />
@@ -308,6 +361,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
   },
+  sttRow: {alignItems: 'flex-start'},
   rowLeft: {
     flexDirection: 'row',
     alignItems: 'center',
