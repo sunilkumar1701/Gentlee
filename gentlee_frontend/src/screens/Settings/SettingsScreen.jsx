@@ -15,6 +15,7 @@ import Icon from '../../components/common/Icon';
 import COLORS from '../../constants/colors';
 import LAYOUT from '../../constants/layout';
 import useVoiceAssistant from '../../hooks/useVoiceAssistant';
+import LocalServerCard from '../../components/connection/LocalServerCard';
 
 /**
  * Settings Screen for Gentlee.
@@ -102,6 +103,9 @@ export default function SettingsScreen({ onBack }) {
         contentContainerStyle={styles.bodyContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* Section: General */}
+        {Platform.OS === 'android' && <LocalServerCard />}
+
         {/* Section: General */}
         <View style={styles.group}>
           <Text style={styles.groupLabel}>GENERAL</Text>

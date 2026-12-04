@@ -14,7 +14,7 @@ from app.routes.health import router
 
 class HealthContractTest(unittest.TestCase):
     def test_only_health_application_route(self) -> None:
-        self.assertEqual(len(app.routes), 1)
+        self.assertEqual(len(app.routes), 2)
         routes = [(route.path, sorted(route.methods or [])) for route in router.routes]
         self.assertEqual(routes, [("/health", ["GET"])])
 

@@ -7,6 +7,7 @@ import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.gentlee.voice.VoiceAssistantPackage
+import com.gentlee.connection.VictusConnectionPackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -17,6 +18,7 @@ class MainApplication : Application(), ReactApplication {
         PackageList(this).packages.apply {
           // Gentlee voice assistant bridge module
           add(VoiceAssistantPackage())
+          add(VictusConnectionPackage())
         },
     )
   }
