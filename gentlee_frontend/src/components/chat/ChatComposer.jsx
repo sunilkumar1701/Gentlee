@@ -20,7 +20,6 @@ import COLORS from '../../constants/colors';
 import LAYOUT from '../../constants/layout';
 import {
   companionOptions,
-  modelOptions,
   initialProjects,
   samplePlugins,
 } from '../../data/companionData';
@@ -31,12 +30,11 @@ import useOverlayDictation from '../../hooks/useOverlayDictation';
  * Chat Composer anchored to the bottom of the screen.
  * Faithfully replicates Runable Companion's composer visuals:
  * - Rounded composer card with input
- * - Toolbar: (+) attachment, Companion Mode pill, Intelligence Model pill, Mic and Send/Stop buttons
+ * - Toolbar: (+) attachment, Companion Mode pill, Intelligence status pill, Mic and Send/Stop buttons
  * - Sub-toolbar below: "Plugins" pill
- * - Modal sheets for attachments, companion mode, model selection, and plugins.
+ * - Modal sheets for attachments, companion mode, intelligence status, and plugins.
  *
- * Both Companion Mode and Intelligence Mode are wired to global SettingsContext
- * and persist across restarts via AsyncStorage.
+ * Companion Mode remains in SettingsContext; intelligence is server-managed.
  */
 export default function ChatComposer({
   onSendMessage,
@@ -55,6 +53,7 @@ export default function ChatComposer({
   editRequest,
   onEditSave,
   onEditCancel,
+  onConnectionSettings,
 }) {
   const [text, setText] = useState('');
   const inputRef = React.useRef(null);
@@ -72,8 +71,10 @@ export default function ChatComposer({
   }, [incomingDraft, mergeIncomingDraft, onIncomingDraftApplied]);
   useLayoutEffect(() => {
     if (editRequest) {
-      if (draftBeforeEdit.current === null) draftBeforeEdit.current = text;
-      setText(editRequest.content);
+      setText(current => {
+        if (draftBeforeEdit.current === null) draftBeforeEdit.current = current;
+        return editRequest.content;
+      });
     } else if (draftBeforeEdit.current !== null) {
       setText(draftBeforeEdit.current);
       draftBeforeEdit.current = null;
@@ -101,12 +102,10 @@ export default function ChatComposer({
       cancelAnimationFrame(frame);
       if (nextFrame) cancelAnimationFrame(nextFrame);
     };
-  }, [editId, speech.phase]);
+  }, [editId, editRequest?.content?.length, speech.phase]);
   const {
     companionMode,
     setCompanionMode,
-    intelligenceMode,
-    setIntelligenceMode,
   } = useSettings();
 
   // Modals state
@@ -128,7 +127,6 @@ export default function ChatComposer({
   };
 
   const currentCompanion = companionOptions.find(a => a.id === companionMode) || companionOptions[0];
-  const currentModel = modelOptions.find(m => m.id === intelligenceMode) || modelOptions[0];
 
   return (
     <View style={compact ? styles.compactWrapper : styles.wrapper}>
@@ -184,15 +182,15 @@ export default function ChatComposer({
                 <Icon name="chevron-down" size={13} color={COLORS.textSecondary} />
               </TouchableOpacity>
 
-              {/* Model Pill */}
+              {/* Server intelligence status */}
               <TouchableOpacity
                 activeOpacity={0.7}
                 style={[styles.pillBtn, compact && styles.compactPill]}
                 onPress={() => setActiveModal('model')}
-                accessibilityLabel={currentModel.label}
+                accessibilityLabel="Gentlee Intelligence"
               >
                 <Text style={[styles.pillText, compact && styles.compactPillText]} numberOfLines={compact ? 1 : undefined}>
-                  {currentModel.label.split(' ')[1] || 'Auto'}
+                  Intelligence
                 </Text>
                 <Icon name="chevron-down" size={13} color={COLORS.textSecondary} />
               </TouchableOpacity>
@@ -279,7 +277,7 @@ export default function ChatComposer({
       )}
 
       {/* =========================================================================
-          POPOVER MODALS (Attachments, Companion Mode, Intelligence Model, Plugins)
+          POPOVER MODALS (Attachments, Companion Mode, Intelligence status, Plugins)
           ========================================================================= */}
       <Modal
         transparent
@@ -346,7 +344,7 @@ export default function ChatComposer({
                   </View>
                 )}
 
-                {/* 3. Intelligence Model Selection — catalog entries */}
+                {/* 3. Server-managed intelligence status */}
                 {activeModal === 'model' && (constrainedModelSheet ? (
                   <ScrollView
                     style={styles.modalScrollView}
@@ -354,21 +352,9 @@ export default function ChatComposer({
                     showsVerticalScrollIndicator={false}
                     bounces={false}
                   >
-                    <ModelPacks
-                      intelligenceMode={intelligenceMode}
-                      onSelectMode={mode => {
-                        setIntelligenceMode(mode);
-                        setActiveModal(null);
-                      }}
-                    />
+                    <ModelPacks onConnectionSettings={onConnectionSettings ? () => {setActiveModal(null); onConnectionSettings();} : undefined} />
                   </ScrollView>
-                ) : <ModelPacks
-                  intelligenceMode={intelligenceMode}
-                  onSelectMode={mode => {
-                    setIntelligenceMode(mode);
-                    setActiveModal(null);
-                  }}
-                />)}
+                ) : <ModelPacks onConnectionSettings={onConnectionSettings ? () => {setActiveModal(null); onConnectionSettings();} : undefined} />)}
 
                 {/* 4. Project Selection */}
                 {activeModal === 'project' && (

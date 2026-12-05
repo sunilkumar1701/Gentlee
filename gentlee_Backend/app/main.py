@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from app.config import BIND_IP, PORT
 from app.routes.health import router as health_router
 from app.routes.identity import router as identity_router
+from app.routes.intelligence import router as intelligence_router
 from app.services.discovery import DiscoveryPublisher
 from app.services.server_identity import load_identity
 
@@ -34,3 +35,4 @@ app = FastAPI(
 )
 app.include_router(health_router)
 app.include_router(identity_router)
+app.include_router(intelligence_router)

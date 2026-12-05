@@ -1,11 +1,10 @@
 /**
  * SettingsContext.js
  *
- * Global context for Gentlee's two independent settings:
+ * Global context for Gentlee's companion setting:
  *   1. Companion Mode  — 'gentle' (respond only) | 'agent' (respond + actions)
- *   2. Intelligence Mode — 'auto' | 'flash' | 'deepmind' | temporary 'qwen25_trial'
  *
- * Persists both selections to AsyncStorage and restores them on mount.
+ * The obsolete reasoning-model preference is removed idempotently on mount.
  * Provides action-permission helpers consumed by the dispatch layer.
  */
 
@@ -38,24 +37,19 @@ export const INTELLIGENCE_MODES = {
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
 const DEFAULT_COMPANION = COMPANION_MODES.GENTLE;
-const DEFAULT_INTELLIGENCE = INTELLIGENCE_MODES.AUTO;
 
 // ─── Context ─────────────────────────────────────────────────────────────────
 const SettingsContext = createContext(null);
 
 export function SettingsProvider({ children }) {
   const [companionMode, setCompanionModeState] = useState(DEFAULT_COMPANION);
-  const [intelligenceMode, setIntelligenceModeState] = useState(DEFAULT_INTELLIGENCE);
   const [loaded, setLoaded] = useState(false);
 
   // ── Restore persisted values on mount ────────────────────────────────────
   useEffect(() => {
     (async () => {
       try {
-        const [storedCompanion, storedIntelligence] = await Promise.all([
-          AsyncStorage.getItem(COMPANION_MODE_KEY),
-          AsyncStorage.getItem(INTELLIGENCE_MODE_KEY),
-        ]);
+        const storedCompanion = await AsyncStorage.getItem(COMPANION_MODE_KEY);
 
         if (
           storedCompanion &&
@@ -64,12 +58,7 @@ export function SettingsProvider({ children }) {
           setCompanionModeState(storedCompanion);
         }
 
-        if (
-          storedIntelligence &&
-          Object.values(INTELLIGENCE_MODES).includes(storedIntelligence)
-        ) {
-          setIntelligenceModeState(storedIntelligence);
-        }
+        await AsyncStorage.removeItem(INTELLIGENCE_MODE_KEY);
       } catch (_) {
         // AsyncStorage unavailable — keep defaults
       } finally {
@@ -87,14 +76,6 @@ export function SettingsProvider({ children }) {
     } catch (_) {}
   }, []);
 
-  const setIntelligenceMode = useCallback(async (mode) => {
-    if (!Object.values(INTELLIGENCE_MODES).includes(mode)) return;
-    setIntelligenceModeState(mode);
-    try {
-      await AsyncStorage.setItem(INTELLIGENCE_MODE_KEY, mode);
-    } catch (_) {}
-  }, []);
-
   // ── Action-permission helper ─────────────────────────────────────────────
   // Returns true only when companionMode === 'agent'.
   // This is the single gate that every action/tool dispatch MUST check.
@@ -107,16 +88,12 @@ export function SettingsProvider({ children }) {
     () => ({
       companionMode,
       setCompanionMode,
-      intelligenceMode,
-      setIntelligenceMode,
       isActionAllowed,
       loaded,
     }),
     [
       companionMode,
       setCompanionMode,
-      intelligenceMode,
-      setIntelligenceMode,
       isActionAllowed,
       loaded,
     ],

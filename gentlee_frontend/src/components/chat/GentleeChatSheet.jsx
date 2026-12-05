@@ -57,7 +57,7 @@ function FloatingChat({ onClose, transcript, onTranscriptConsumed, startInBubble
   const handoffStarted = useRef(false);
   const closing = useRef(false);
   const mounted = useRef(false);
-  const { companionMode, intelligenceMode, loaded: settingsLoaded } = useSettings();
+  const { companionMode, loaded: settingsLoaded } = useSettings();
 
   useEffect(() => {
     mounted.current = true;
@@ -115,7 +115,7 @@ function FloatingChat({ onClose, transcript, onTranscriptConsumed, startInBubble
       // The draft stores only the active conversation ID. SQLite owns the messages.
       updateConversation({ ...chat, messages: existing?.messages || [] });
       pendingReply.current = requestChatReply(id, text,
-        { companionMode, intelligenceMode, surface: 'floating' }, existing?.messages || [],
+        { companionMode, surface: 'floating' }, existing?.messages || [],
         messages => {
           const next = { ...chat, messages };
           current.current = next;
@@ -133,7 +133,7 @@ function FloatingChat({ onClose, transcript, onTranscriptConsumed, startInBubble
     }
     trackFloatingReply(pendingReply.current);
     return true;
-  }, [loadingDraft, settingsLoaded, updateConversation, companionMode, intelligenceMode]);
+  }, [loadingDraft, settingsLoaded, updateConversation, companionMode]);
 
   const submitted = useRef(false);
   useEffect(() => {
@@ -185,7 +185,7 @@ function FloatingChat({ onClose, transcript, onTranscriptConsumed, startInBubble
           timestamp,
           messages: [],
         };
-        const snapshot = { ...chat, companionMode, intelligenceMode, draftText: composerDraft.current };
+        const snapshot = { ...chat, companionMode, draftText: composerDraft.current };
         id = snapshot.id;
         await saveConversationHandoff(snapshot);
         const opened = mounted.current && await GentleeVoiceAssistant?.openConversation?.(id);
@@ -202,7 +202,7 @@ function FloatingChat({ onClose, transcript, onTranscriptConsumed, startInBubble
       }
     };
     openChat();
-  }, [presentation, companionMode, intelligenceMode, loadingDraft, settingsLoaded, draftRestoreFailed]);
+  }, [presentation, companionMode, loadingDraft, settingsLoaded, draftRestoreFailed]);
 
   useEffect(() => {
     const outside = DeviceEventEmitter.addListener('GentleeFloatingChatOutside', minimise);

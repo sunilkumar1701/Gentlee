@@ -8,13 +8,11 @@ import unittest
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
-from app.main import app
 from app.routes.health import router
 
 
 class HealthContractTest(unittest.TestCase):
-    def test_only_health_application_route(self) -> None:
-        self.assertEqual(len(app.routes), 2)
+    def test_health_route_unchanged(self) -> None:
         routes = [(route.path, sorted(route.methods or [])) for route in router.routes]
         self.assertEqual(routes, [("/health", ["GET"])])
 
@@ -37,7 +35,7 @@ class HealthContractTest(unittest.TestCase):
                     time.sleep(0.1)
             else:
                 self.fail("Uvicorn did not become ready")
-            for path in ("/docs", "/redoc", "/openapi.json", "/v1/chat"):
+            for path in ("/docs", "/redoc", "/openapi.json"):
                 with self.assertRaises(HTTPError) as error:
                     urlopen(f"http://127.0.0.1:18743{path}", timeout=2)
                 self.assertEqual(error.exception.code, 404)

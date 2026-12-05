@@ -1,6 +1,6 @@
-# Gentlee LAN backend (Phase 0 + Phase 1)
+# Gentlee LAN backend (Phases 0–3)
 
-This folder contains only the FastAPI liveness foundation. The ASUS copy is the source of truth. Run the live service from the Victus-local `C:\Gentlee AI Server\gentlee_Backend` directory, never from the ASUS mapped drive.
+The ASUS copy is the source of truth. Run the live service from the Victus-local `C:\Gentlee AI Server\gentlee_Backend` directory, never from the ASUS mapped drive. Phase 3 adds bounded text chat through Victus loopback Ollama; discovery and health stay independent.
 
 ## Setup on each Windows computer
 
@@ -50,4 +50,14 @@ The publisher advertises `Gentlee-AI._gentlee._tcp.local.` on the selected IPv4 
 
 `GET /health` remains exactly `{"service":"Gentlee-AI","status":"online"}`. `POST /v1/connection/identity` accepts at most 256 request bytes with exactly `{"nonce":"<canonical standard-base64 of 16 to 64 random bytes>"}`. It returns `protocol` (integer 1), `server_id` (canonical UUID), `public_key` (base64 DER SubjectPublicKeyInfo), `host` (actual configured IPv4), `port` (integer), the echoed `nonce`, and `signature` (base64 DER ECDSA P-256/SHA-256). The signed ASCII bytes are `Gentlee-Identity-v1\n` followed by `server_id`, `public_key`, `host`, decimal `port`, and `nonce`, each terminated with `\n`. The client verifies the signature and compares the fingerprint of the DER public key with the out-of-band Victus display before storing the pin. The server signs no client-provided endpoint or arbitrary payload.
 
-This proof establishes possession and continuity of the pinned server key. HTTP and mDNS remain unencrypted and do not authorize clients. Future chat, documents, audio or actions require authenticated encrypted transport and access control before being sent over this connection. The current debug app permits cleartext for these two non-sensitive LAN endpoints; release cleartext remains disabled.
+This proof establishes possession and continuity of the pinned server key. HTTP and mDNS remain unencrypted and do not authorize clients. Production chat, documents, audio or actions require authenticated encrypted transport and access control. The current debug app permits cleartext LAN transport for development; release cleartext remains disabled.
+
+## Phase 3 local text chat
+
+Install the pinned `langchain-ollama==1.2.0` and `langchain-core==1.9.0` dependencies in the **Victus backend venv**. The tested transitive Ollama Python client is `ollama==0.6.5`. Start the existing Victus Ollama launcher in its own terminal, then keep the existing backend launcher running. Ollama stays on `127.0.0.1:11434`; only FastAPI is reachable on the trusted Wi-Fi. No model pull, client-selected model or backend startup dependency on Ollama was added.
+
+`GET /v1/intelligence` returns `model`, `display_name`, `quantization`, `engine`, `execution`, `context_window` and `status`. `ready` means the configured tag is installed and Ollama responds to a short read-only check; `unavailable` means Ollama is unreachable or the tag absent; `unknown` means metadata is malformed; `busy` means the single inference guard is active. It does not load or run the model.
+
+`POST /v1/chat` accepts exactly `{"message":"nonblank text"}` and returns `response`, server-selected `model`, `request_id` and `finish_reason`. It trims surrounding whitespace, rejects extra fields and messages over 1200 UTF-8 bytes, and sends only one system plus one user message to LangChain `ChatOllama` with `reasoning=false`. Defaults are context 2048, output cap 256, temperature 0.2, keep-alive 60 seconds, timeout 180 seconds, one in-flight inference and a 1.2 GB available-RAM preflight. Environment overrides are listed in `.env.example`; the Ollama URL is restricted to the Victus loopback default.
+
+Errors use `{"detail":{"code":"...","message":"...","request_id":"..."}}` with stable `INVALID_MESSAGE`, `MESSAGE_TOO_LARGE`, `SERVER_BUSY`, `LOW_MEMORY`, `MODEL_UNAVAILABLE`, `MODEL_TIMEOUT`, `MODEL_RESPONSE_ERROR` or `INTERNAL_ERROR` codes. Existing `/health` and identity contracts are unchanged. This is a **private-LAN development prototype for synthetic, non-sensitive text only**: pairing pins server identity in the app, while HTTP chat itself lacks encryption and client authorization. Physical-phone acceptance remains the owner's separate test.

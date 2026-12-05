@@ -27,7 +27,7 @@ import PerformanceScreen from '../Performance/PerformanceScreen';
 
 import COLORS from '../../constants/colors';
 import { useSettings } from '../../context/SettingsContext';
-import { localAI, makeId, readHistory, readMessages, requestChatReply, stopChat } from '../../services/ChatResponseService';
+import { localAI, makeId, readHistory, readMessages, deleteChat, requestChatReply, stopChat } from '../../services/ChatResponseService';
 
 /**
  * MainScreen — Central workspace for Gentlee Companion.
@@ -40,9 +40,7 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
   // Global settings
   const {
     companionMode,
-    intelligenceMode,
     setCompanionMode,
-    setIntelligenceMode,
     loaded: settingsLoaded,
   } = useSettings();
 
@@ -109,11 +107,10 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
     setHistoryOpen(false);
     setMenuOpen(false);
     setCompanionMode(conversation.companionMode);
-    setIntelligenceMode(conversation.intelligenceMode);
     closeVoice();
     onHandoffConsumed(conversation.id);
   }, [
-    handoff, settingsLoaded, setCompanionMode, setIntelligenceMode,
+    handoff, settingsLoaded, setCompanionMode,
     closeVoice, onHandoffConsumed,
   ]);
 
@@ -148,7 +145,7 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
   // Delete a chat from history
   const handleDeleteChat = useCallback(
     async chatId => {
-      try { await localAI.deleteChat(chatId); } catch { Alert.alert('Could not delete this chat'); return; }
+      try { await deleteChat(chatId); } catch { Alert.alert('Could not delete this chat'); return; }
       setChatHistory(prev => prev.filter(c => c.id !== chatId));
       if (selected.current === chatId) {
         selected.current = null;
@@ -181,7 +178,7 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
     selected.current = chat;
     setActiveChatId(chat);
     try {
-      const reply = requestChatReply(chat, text, { companionMode, intelligenceMode, surface: 'main' }, messages,
+      const reply = requestChatReply(chat, text, { companionMode, surface: 'main' }, messages,
         rows => { if (selected.current === chat) setMessages(rows); });
       setBusyChat(chat);
       reply.catch(error => {
@@ -193,7 +190,7 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
       Alert.alert('Could not send', error.message);
       return false;
     }
-  }, [companionMode, intelligenceMode, messages, settingsLoaded]);
+  }, [companionMode, messages, settingsLoaded]);
 
   // Keyboard avoidance animation (pushes chatbox above keyboard like Claude)
   const keyboardHeight = useRef(new Animated.Value(0)).current;
@@ -337,6 +334,7 @@ export default function MainScreen({ onSignOut, handoff, onHandoffConsumed }) {
               placeholder={placeholder}
               inAppDictation={Platform.OS === 'android'}
               onVoicePress={Platform.OS === 'android' ? undefined : () => openVoice('in_app')}
+              onConnectionSettings={() => setActivePage('settings')}
             />
           </Animated.View>
         </View>

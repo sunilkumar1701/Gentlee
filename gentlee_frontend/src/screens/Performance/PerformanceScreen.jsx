@@ -11,7 +11,7 @@ const value = metric => metric?.available ? metric.value : null;
 const thermalName = code => ({0: 'Normal', 1: 'Light', 2: 'Moderate', 3: 'Severe', 4: 'Critical', 5: 'Emergency', 6: 'Shutdown'})[code] || 'Unavailable';
 
 export default function PerformanceScreen({onBack}) {
-  const {companionMode, intelligenceMode} = useSettings();
+  const {companionMode} = useSettings();
   const {width} = useWindowDimensions();
   const [snapshot, setSnapshot] = useState(null);
   const [history, setHistory] = useState([]);
@@ -50,8 +50,6 @@ export default function PerformanceScreen({onBack}) {
   const temperature = value(snapshot?.batteryTemp);
   const charging = value(snapshot?.charging);
   const thermal = value(snapshot?.thermal);
-  const inference = snapshot?.lastInference;
-  const lastRun = inference?.model === 'flash' ? 'Flash' : inference?.model === 'deepmind' ? 'DeepMind' : inference?.model === 'qwen25_trial' ? 'Qwen2.5 Trial' : 'Model';
   const graphMax = Math.max(100, Math.ceil(Math.max(...history.map(point => point.cpu), 0) / 100) * 100);
   const graphHeight = 76;
   const firstTime = history[0]?.time || 0;
@@ -61,28 +59,17 @@ export default function PerformanceScreen({onBack}) {
   const tile = (label, main, sub) => <View style={[styles.tile, {width: twoColumns ? '48%' : '23.5%'}]} key={label}>
     <Text style={styles.caption}>{label}</Text><Text style={styles.number}>{main}</Text><Text style={styles.small}>{sub}</Text>
   </View>;
-  const suitability = (id, label) => {
-    const item = snapshot?.suitability?.[id];
-    return <View style={styles.suitability} key={id}><Text style={styles.bold}>{label}</Text>
-      <Text style={styles.small}>{item ? item.eligible ? 'Eligible on current device' : item.reason : 'Checking…'}</Text>
-      <Text style={styles.small}>{item?.installed ? 'Downloaded' : 'Not downloaded'}</Text></View>;
-  };
 
   return <View style={styles.root}>
     <View style={styles.header}><TouchableOpacity onPress={onBack} accessibilityRole="button" accessibilityLabel="Back to chat" style={styles.back}>
       <Icon name="arrow-left" size={22} color={COLORS.textPrimary} /></TouchableOpacity><Text style={styles.heading}>Performance</Text></View>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.strip}><Text style={styles.chip}>{companionMode === 'agent' ? 'Agent' : 'Gentle'} mode</Text>
-        <Text style={styles.chip}>{intelligenceMode === 'auto' ? 'Smart (Auto)' : intelligenceMode === 'deepmind' ? 'DeepMind' : intelligenceMode === 'qwen25_trial' ? 'Qwen2.5 Trial' : 'Flash'}</Text>
-        <Text style={styles.chip}>{snapshot?.loadedModel ? `Loaded: ${snapshot.loadedModel}` : 'No model loaded'}</Text>
-        <Text style={styles.state}>{snapshot?.runtimeStatus || 'Checking…'}</Text></View>
+        <Text style={styles.chip}>Intelligence runs on Victus</Text></View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      {snapshot?.lastRuntimeError ? <Text style={styles.error}>Last local model error: {snapshot.lastRuntimeError}</Text> : null}
       <View style={styles.grid}>
         {tile('Gentlee CPU', cpu == null ? '—' : `${cpu.toFixed(1)}%`, 'of one core · live')}
-        {tile('Gentlee RAM', mib(appPss), inference?.peakPssBytes == null ? (totalRam == null ? 'Checking…' : `Device ${mib(totalRam)}`) : `Last run peak ${mib(inference.peakPssBytes)} PSS · rise ${mib(Math.max(0, inference.peakPssBytes - inference.baselinePssBytes))}`)}
-        {tile('Speed', inference?.tokensPerSecond == null ? '—' : `${inference.tokensPerSecond.toFixed(1)}`, inference?.tokensPerSecond == null ? 'No generation yet' : `tokens/s · last ${lastRun} run`)}
-        {tile('First token', inference?.firstTokenMs == null ? '—' : `${(inference.firstTokenMs / 1000).toFixed(1)}s`, inference?.firstTokenMs == null ? 'No generation yet' : `content ${(inference.firstContentMs / 1000).toFixed(1)}s · load ${(inference.loadMs / 1000).toFixed(1)}s · context ${(inference.contextMs / 1000).toFixed(1)}s · tokenize ${(inference.tokenizeMs / 1000).toFixed(1)}s · prompt ${(inference.promptEvalMs / 1000).toFixed(1)}s · tokens ${inference.reusedPromptTokens ?? 0} reused / ${inference.evaluatedPromptTokens ?? inference.promptTokens ?? 0} evaluated · total ${(inference.elapsedMs / 1000).toFixed(1)}s`)}
+        {tile('Gentlee RAM', mib(appPss), totalRam == null ? 'Checking…' : `Device ${mib(totalRam)}`)}
       </View>
       <View style={styles.card}><View style={styles.row}><Text style={styles.bold}>CPU over time</Text><Text style={styles.small}>Last 60 s · every 2 s</Text></View>
         <Text style={styles.small}>Gentlee process · % of one core · scale 0–{graphMax}%</Text>
@@ -93,7 +80,6 @@ export default function PerformanceScreen({onBack}) {
         <View style={styles.memoryBar}><View style={[styles.usedBar, {width: `${usedFraction * 100}%`}]} /></View>
         <Text style={styles.small}>Device used {totalRam == null || availableRam == null ? '—' : mib(totalRam - availableRam)} · available {mib(availableRam)} · Gentlee PSS {mib(appPss)}</Text>
         <Text style={styles.small}>App PSS is a separate measurement and is included within device used memory.</Text></View>
-      <View style={styles.card}><Text style={styles.bold}>Can my phone run it?</Text><View style={styles.grid}>{suitability('flash', 'Flash')}{suitability('deepmind', 'DeepMind')}{suitability('qwen25_trial', 'Qwen2.5 Trial')}</View></View>
       <View style={styles.grid}>
         {tile('Apps opened', 'Unavailable', 'Usage Access not requested')}
         {tile('Battery', battery == null ? '—' : `${battery.toFixed(0)}%`, charging == null ? 'Unavailable' : charging ? 'Charging' : 'Not charging')}
